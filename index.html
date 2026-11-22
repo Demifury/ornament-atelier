@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0e0f12" />
 <link rel="icon" type="image/png" href="images/icon-192.png" />
 <link rel="apple-touch-icon" href="images/icon-192.png" />
-<link rel="stylesheet" href="style.css?v=85" />
+<link rel="stylesheet" href="style.css?v=94" />
 </head>
 <body>
 <div class="app">
@@ -867,10 +867,10 @@
         <div class="sel-tiles">
           <button id="groupLayersBtn" class="icon-btn tile-btn" data-tip="Group (Ctrl+G)" aria-label="Group (Ctrl+G)" data-ico="group"><svg viewBox="0 0 24 24"></svg><span>Group</span></button>
           <button id="ungroupLayersBtn" class="icon-btn tile-btn" data-tip="Ungroup (Ctrl+Shift+G)" aria-label="Ungroup (Ctrl+Shift+G)"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6"/></svg><span>Ungroup</span></button>
-          <span class="tip-wrap" id="blendBtnWrap" data-tip="Blend (Ctrl+Alt+B)"><button id="blendBtn" class="icon-btn tile-btn" data-tip="Blend (Ctrl+Alt+B)" aria-label="Blend (Ctrl+Alt+B)" data-ico="blend"><svg viewBox="0 0 24 24"></svg><span>Blend</span></button></span>
-          <span class="tip-wrap" id="repeatBtnWrap" data-tip="Repeat around a point"><button id="repeatBtn" class="icon-btn tile-btn" data-tip="Repeat around a point" aria-label="Repeat around a point" data-ico="repeat"><svg viewBox="0 0 24 24"></svg><span>Repeat</span></button></span>
           <button id="duplicateLayerBtn" class="icon-btn tile-btn" data-tip="Duplicate layer" aria-label="Duplicate layer"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button>
           <button id="renameLayerBtn" class="icon-btn tile-btn" data-tip="Rename layer" aria-label="Rename layer"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span>Rename</span></button>
+          <span class="tip-wrap" id="blendBtnWrap" data-tip="Blend (Ctrl+Alt+B)"><button id="blendBtn" class="icon-btn tile-btn" data-tip="Blend (Ctrl+Alt+B)" aria-label="Blend (Ctrl+Alt+B)" data-ico="blend"><svg viewBox="0 0 24 24"></svg><span>Blend</span></button></span>
+          <span class="tip-wrap" id="repeatBtnWrap" data-tip="Repeat around a point"><button id="repeatBtn" class="icon-btn tile-btn" data-tip="Repeat around a point" aria-label="Repeat around a point" data-ico="repeat"><svg viewBox="0 0 24 24"></svg><span>Repeat</span></button></span>
           <button id="moveUpBtn" class="icon-btn tile-btn" title="Move layer up (toward front)"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span>Forward</span></button>
           <button id="moveDownBtn" class="icon-btn tile-btn" title="Move layer down (toward back)"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Back</span></button>
         </div>
@@ -880,39 +880,50 @@
         <div class="ornament-divider ornament-divider-layers ornament-divider-layers-flip layer-list-grip" title="Drag to change the height of the layer list (double-click: reset)"></div>
         <div class="remove-row"><button id="removeLayerBtn" class="icon-btn icon-btn-danger remove-btn" data-tip="Remove layer" aria-label="Remove layer"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></svg><span>Remove layer</span></button></div>
         <div class="sf-group"><div class="sf-group-label">Selected layer</div>
-<div class="sf-grid">
-<div class="sf sf-wide" id="layerTypeField">
+<div class="sel-hdr" id="layerSelHeader" aria-live="polite"><span class="sel-hdr-ico"></span><b class="sel-hdr-name"></b><span class="sel-hdr-meta"></span></div>
+<div class="cap-label">Change type</div>
+<div class="sf sf-wide sel-type" id="layerTypeField">
 <div class="sf-head"><label for="layerTypeSelect">Change selected layer to</label></div>
 <div class="sf-box"><select id="layerTypeSelect">
 <option value="ring">Ring</option>
-<option value="motif">Asset</option>
 <option value="line">Line</option>
+<option value="motif">Asset</option>
 <option value="shape">Shape</option>
 <option value="text">Text</option>
 <option value="straight" disabled hidden>Straight line</option>
 </select></div>
 </div>
-<div class="sf" id="layerOpacityField">
-<div class="sf-head"><label for="layerOpacityNum">Layer opacity</label></div>
-<div class="sf-box"><input type="range" id="layerOpacity" min="0" max="100" step="1" /><input type="text" inputmode="decimal" id="layerOpacityNum" min="0" max="100" step="1" class="num-input sf-num" /></div>
+<div class="cap-label">Layer</div>
+<div class="sel-opmask">
+<div class="sf sel-mask" id="layerMaskField" title="A mask layer is not drawn: where it would paint (fill and stroke, alpha included) it cuts a hole in every layer below it in the same group. Layers above it are not touched.">
+<div class="sf-toggles"><label class="sf-toggle"><input type="checkbox" id="layerMask" /><span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>Mask</span></label></div>
 </div>
-<div class="sf sf-wide" id="layerMaskField" title="A mask layer is not drawn: where it would paint (fill and stroke, alpha included) it cuts a hole in every layer below it in the same group. Layers above it are not touched.">
-<div class="sf-toggles"><label class="sf-toggle"><input type="checkbox" id="layerMask" /><span>Mask (cut out below)</span></label></div>
+<span class="sel-vdiv"></span>
+<div class="sf sel-slider" id="layerOpacityField" title="Layer opacity">
+<div class="sf-head"><label for="layerOpacityNum">Opacity</label></div>
+<div class="sf-box"><input type="range" id="layerOpacity" class="sl-range" min="0" max="100" step="1" /><input type="text" inputmode="decimal" id="layerOpacityNum" min="0" max="100" step="1" class="num-input sf-num" /></div>
 </div>
-<div class="sf" id="layerAnimSpeedField" title="Animation speed (degrees/second)">
-<div class="sf-head"><label for="layerAnimSpeedNum">Animation speed</label></div>
-<div class="sf-box"><input type="range" id="layerAnimSpeed" min="-5" max="5" step="0.05" /><input type="text" inputmode="decimal" id="layerAnimSpeedNum" step="0.05" class="num-input sf-num" /></div>
 </div>
 <div class="sf sf-wide" id="groupScaleField" style="display:none" title="Scale (% of the group, about its pivot)">
 <div class="sf-head"><label for="groupScaleNum">Scale (% of the group)</label></div>
 <div class="sf-box"><input type="range" id="groupScale" min="10" max="400" step="1" /><input type="text" inputmode="decimal" id="groupScaleNum" min="1" max="1000" step="1" class="num-input sf-num" /></div>
 <div class="sf-toggles"><label class="sf-toggle" title="Group scale also scales line widths (off: widths stay)"><input type="checkbox" id="scaleStrokes" /><span>Scale line widths</span></label></div>
 </div>
-</div></div>
-        <div class="sf-btns">
-<button type="button" id="randomizeSpeedsBtn">Randomize speeds</button>
-<button type="button" id="zeroSpeedsBtn" title="Set every layer's animation speed to 0">Reset speeds</button>
-<button id="clearLayersBtn" title="Remove every layer">Clear All Layers</button>
+<div class="sel-acc" id="layerAnimAcc">
+<button type="button" class="sel-acc-head" id="layerAnimToggle" aria-expanded="false" aria-controls="layerAnimBody"><svg class="sel-acc-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg><span>Animation</span><span class="sel-acc-val" id="layerAnimSpeedSummary">speed 0</span></button>
+<div class="sel-acc-body" id="layerAnimBody" hidden>
+<div class="sf sel-slider sel-speed" id="layerAnimSpeedField" title="Animation speed (degrees/second)">
+<div class="sf-head"><label for="layerAnimSpeedNum">Speed</label></div>
+<div class="sf-box"><input type="range" id="layerAnimSpeed" class="sl-range" min="-5" max="5" step="0.05" /><input type="text" inputmode="decimal" id="layerAnimSpeedNum" step="0.05" class="num-input sf-num" /></div>
+</div>
+<div class="sf-btns sel-pair">
+<button type="button" id="randomizeSpeedsBtn" title="Randomize speeds: give every layer a random animation speed"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Randomize</button>
+<span class="sel-vdiv"></span>
+<button type="button" id="zeroSpeedsBtn" title="Reset speeds: set every layer's animation speed to 0"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Reset</button>
+</div>
+</div>
+</div>
+<div class="clear-row"><button id="clearLayersBtn" class="clear-btn" title="Remove every layer (Undo brings them back)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></svg>Clear all layers</button></div>
 </div>
       </section>
       <section class="panel fam-effects" id="roughnessPanel">
@@ -989,35 +1000,45 @@
         <div class="ornament-divider ornament-divider-layers ornament-divider-layers-flip layer-list-grip" title="Drag to change the height of the layer list (double-click: reset)"></div>
         <div class="remove-row"><button id="smRemoveLayerBtn" class="icon-btn icon-btn-danger remove-btn" data-tip="Remove layer" aria-label="Remove layer"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></svg><span>Remove layer</span></button></div>
         <div class="sf-group"><div class="sf-group-label">Selected layer</div>
-<div class="sf-grid">
-<div class="sf sf-wide" id="smLayerTypeField">
+<div class="sel-hdr" id="smLayerSelHeader" aria-live="polite"><span class="sel-hdr-ico"></span><b class="sel-hdr-name"></b><span class="sel-hdr-meta"></span></div>
+<div class="cap-label">Change type</div>
+<div class="sf sf-wide sel-type" id="smLayerTypeField">
 <div class="sf-head"><label for="smLayerTypeSelect">Change selected layer to</label></div>
 <div class="sf-box"><select id="smLayerTypeSelect">
 <option value="guide">Guide</option>
-<option value="motif">Asset</option>
 <option value="line">Line</option>
+<option value="motif">Asset</option>
 <option value="shape">Shape</option>
 <option value="text">Text</option>
 </select></div>
 </div>
-<div class="sf" id="smLayerOpacityField">
-<div class="sf-head"><label for="smLayerOpacityNum">Layer opacity</label></div>
-<div class="sf-box"><input type="range" id="smLayerOpacity" min="0" max="100" step="1" /><input type="text" inputmode="decimal" id="smLayerOpacityNum" min="0" max="100" step="1" class="num-input sf-num" /></div>
+<div class="cap-label">Layer</div>
+<div class="sel-opmask sel-opmask-solo">
+<div class="sf sel-slider" id="smLayerOpacityField" title="Layer opacity">
+<div class="sf-head"><label for="smLayerOpacityNum">Opacity</label></div>
+<div class="sf-box"><input type="range" id="smLayerOpacity" class="sl-range" min="0" max="100" step="1" /><input type="text" inputmode="decimal" id="smLayerOpacityNum" min="0" max="100" step="1" class="num-input sf-num" /></div>
 </div>
-<div class="sf" id="smLayerAnimSpeedField" title="Animation speed (tile-widths per loop)">
-<div class="sf-head"><label for="smLayerAnimSpeedNum">Animation speed</label></div>
-<div class="sf-box"><input type="range" id="smLayerAnimSpeed" min="-6" max="6" step="1" /><input type="text" inputmode="decimal" id="smLayerAnimSpeedNum" min="-6" max="6" step="1" class="num-input sf-num" /></div>
 </div>
 <div class="sf sf-wide" id="smGroupScaleField" style="display:none" title="Scale (% of the group, about its pivot)">
 <div class="sf-head"><label for="smGroupScaleNum">Scale (% of the group)</label></div>
 <div class="sf-box"><input type="range" id="smGroupScale" min="10" max="400" step="1" /><input type="text" inputmode="decimal" id="smGroupScaleNum" min="1" max="1000" step="1" class="num-input sf-num" /></div>
 <div class="sf-toggles"><label class="sf-toggle" title="Group scale also scales line widths (off: widths stay)"><input type="checkbox" id="smScaleStrokes" /><span>Scale line widths</span></label></div>
 </div>
-</div></div>
-        <div class="sf-btns">
-<button type="button" id="smRandomizeSpeedsBtn">Randomize speeds</button>
-<button type="button" id="smZeroSpeedsBtn" title="Set every layer's animation speed to 0">Reset speeds</button>
-<button id="smClearLayersBtn" title="Remove every layer">Clear All Layers</button>
+<div class="sel-acc" id="smLayerAnimAcc">
+<button type="button" class="sel-acc-head" id="smLayerAnimToggle" aria-expanded="false" aria-controls="smLayerAnimBody"><svg class="sel-acc-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg><span>Animation</span><span class="sel-acc-val" id="smLayerAnimSpeedSummary">speed 0</span></button>
+<div class="sel-acc-body" id="smLayerAnimBody" hidden>
+<div class="sf sel-slider sel-speed" id="smLayerAnimSpeedField" title="Animation speed (tile-widths per loop)">
+<div class="sf-head"><label for="smLayerAnimSpeedNum">Speed</label></div>
+<div class="sf-box"><input type="range" id="smLayerAnimSpeed" class="sl-range" min="-6" max="6" step="1" /><input type="text" inputmode="decimal" id="smLayerAnimSpeedNum" min="-6" max="6" step="1" class="num-input sf-num" /></div>
+</div>
+<div class="sf-btns sel-pair">
+<button type="button" id="smRandomizeSpeedsBtn" title="Randomize speeds: give every layer a random animation speed"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>Randomize</button>
+<span class="sel-vdiv"></span>
+<button type="button" id="smZeroSpeedsBtn" title="Reset speeds: set every layer's animation speed to 0"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Reset</button>
+</div>
+</div>
+</div>
+<div class="clear-row"><button id="smClearLayersBtn" class="clear-btn" title="Remove every layer (Undo brings them back)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></svg>Clear all layers</button></div>
 </div>
       </section>
       <section class="panel fam-effects" id="smRoughnessPanel">
@@ -1122,6 +1143,6 @@
   </div>
 </div>
 
-<script src="app.js?v=131"></script>
+<script src="app.js?v=134"></script>
 </body>
 </html>

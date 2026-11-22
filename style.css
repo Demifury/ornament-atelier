@@ -134,6 +134,15 @@ html, body {
   color: #e4e4e6;
 }
 
+:root { --dpx: 1px; --div-col: #7d828e; }
+/* Column dividers: ONE rule. Exactly one device pixel wide (--dpx = 1 / devicePixelRatio, set from JS), flat ends flush with the tiles, centred in the gap by construction. */
+.sel-vdiv, .sel-tiles > :nth-child(odd):nth-child(n+3)::before, .sf-opts-tiles button:nth-child(3)::before, .sf-opts-tiles button:nth-child(5)::before {
+  content: "";
+  display: block;
+  width: var(--dpx);
+  background: var(--div-col);
+  pointer-events: none;
+}
 /* A thin strip of the app's own seamless-tile artwork, reused as a section divider —
    background-size scales it to a fixed height while background-repeat tiles it across
    whatever width the sidebar has, so it never stretches/distorts regardless of exact
@@ -1315,8 +1324,6 @@ body.sf-scrubbing, body.sf-scrubbing * { cursor: ew-resize !important; user-sele
 .sf-btns > button:hover { background: #232429; }
 .sf-btns > button:disabled { opacity: 0.45; cursor: not-allowed; }
 .sf-btns > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.sf-btns > #clearLayersBtn, .sf-btns > #smClearLayersBtn { grid-column: 1 / -1; color: #e57373; border-color: #4a1a14; }
-.sf-btns > #clearLayersBtn:hover, .sf-btns > #smClearLayersBtn:hover { background: #280905; }
 .sidebar .hint.sf-hint, .layers-sidebar .hint.sf-hint { font-size: 11.5px; line-height: 1.35; color: #8a8a92; margin: 2px 0 10px; }
 .sf-grid > .hint.sf-hint { margin: 0; }
 .hint.sf-hint:empty { display: none; }
@@ -1357,24 +1364,157 @@ body.sf-scrubbing, body.sf-scrubbing * { cursor: ew-resize !important; user-sele
 .sf-opts button:disabled { opacity: 0.4; cursor: default; }
 .sf-opts button:focus-visible { outline: 2px solid var(--fam, #4fa3a0); outline-offset: 1px; }
 
-/* "Change selected layer to": each type button carries its family colour, like the add toolbar. */
-#layerTypeField .sf-opts button, #smLayerTypeField .sf-opts button {
-  border-left: 3px solid var(--opt-fam, #3a3c46);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+/* Selected layer: header card, type tiles in column pairs (2 | 2 | 1), Mask + Opacity in one row, bar sliders, folded Animation row. */
+.sel-hdr {
+  --c: var(--col-place);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 10px;
+  margin: 0 0 10px;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, #1c1d21);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--c) 12%, #111216);
 }
+.sel-hdr.t-ring, .sel-hdr.t-line, .sel-hdr.t-straight, .sel-hdr.t-guide { --c: var(--col-geom); }
+.sel-hdr.t-asset { --c: var(--col-asset); }
+.sel-hdr.t-shape { --c: var(--col-shape); }
+.sel-hdr.t-text { --c: var(--col-type); }
+.sel-hdr.k-blend, .sel-hdr.k-around { --c: var(--col-blend); }
+.sel-hdr.k-repeat { --c: var(--col-repeat); }
+.sel-hdr.k-mask { --c: var(--col-mask); }
+.sel-hdr.t-none { --c: #4a4c55; }
+.sel-hdr.t-none .sel-hdr-name { color: #7c808a; font-weight: 400; font-style: italic; }
+.sel-hdr-ico { display: flex; flex: none; color: var(--c); }
+.sel-hdr-name { min-width: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sel-hdr-meta { flex: none; margin-left: auto; font-size: 11px; color: #8a8a92; white-space: nowrap; }
+
+/* "Change selected layer to": one row of equal tiles, like the Add tiles (family colour on the top edge); thin dividers between the pairs. */
+.sel-type > .sf-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.sf-opts.sf-opts-tiles { gap: 4px 8px; margin-bottom: 10px; }
+.sf-opts-tiles button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 0;
+  padding: 6px 0 5px;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  border-top: 2px solid var(--opt-fam, #3a3c46);
+  border-radius: 7px;
+}
+.sf-opts-tiles button:nth-child(3)::before, .sf-opts-tiles button:nth-child(5)::before {
+  position: absolute;
+  left: calc(-5px - var(--dpx) / 2);
+  top: -2px;
+  bottom: -1px;
+}
+.sf-opts-tiles button svg { width: 18px; height: 18px; stroke: var(--opt-fam); flex: none; }
+.sf-opts-tiles button.on { border-color: var(--opt-fam); color: var(--opt-ink); background: #1f2128; }
 #layerTypeField .sf-opts button[data-value="ring"], #layerTypeField .sf-opts button[data-value="line"], #layerTypeField .sf-opts button[data-value="straight"],
 #smLayerTypeField .sf-opts button[data-value="guide"], #smLayerTypeField .sf-opts button[data-value="line"] { --opt-fam: var(--col-geom); --opt-ink: #94d3d0; }
 #layerTypeField .sf-opts button[data-value="motif"], #smLayerTypeField .sf-opts button[data-value="motif"] { --opt-fam: var(--col-asset); --opt-ink: #e6c987; }
 #layerTypeField .sf-opts button[data-value="shape"], #smLayerTypeField .sf-opts button[data-value="shape"] { --opt-fam: var(--col-shape); --opt-ink: #eab096; }
 #layerTypeField .sf-opts button[data-value="text"], #smLayerTypeField .sf-opts button[data-value="text"] { --opt-fam: var(--col-type); --opt-ink: #d4b2e4; }
-#layerTypeField .sf-opts button, #smLayerTypeField .sf-opts button { display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
-#layerTypeField .sf-opts button svg, #smLayerTypeField .sf-opts button svg { stroke: var(--opt-fam); flex: none; }
-#layerTypeField .sf-opts button.on, #smLayerTypeField .sf-opts button.on {
-  border-color: var(--opt-fam);
-  color: var(--opt-ink);
-  background: #1f2128;
+
+/* Mask | Opacity: one row (Straight has no mask, so the slider takes the whole row). */
+.sel-opmask { display: grid; grid-template-columns: auto var(--dpx) minmax(0, 1fr); gap: 0 8px; align-items: stretch; margin-bottom: 8px; }
+.sel-opmask-solo { grid-template-columns: minmax(0, 1fr); }
+.sel-vdiv { margin: 0; }
+.sel-mask .sf-toggles { display: block; height: 100%; margin: 0; }
+.sel-mask .sf-toggle { height: 100%; }
+.sel-mask .sf-toggle span { min-height: 30px; padding: 0 11px; gap: 6px; font-size: 13px; border-radius: 7px; }
+.sel-mask .sf-toggle input:checked + span { border-color: var(--col-mask); color: #dcf3b0; background: #1b2410; }
+.sel-mask .sf-toggle input:focus-visible + span { outline-color: var(--col-mask); }
+
+/* Bar sliders: the (real) range input is the bar, the number box sits inside its right end (drag it to scrub, click to type). */
+.sel-slider { position: relative; height: 30px; }
+.sel-slider .sf-head { position: absolute; left: 10px; top: 0; z-index: 2; height: 30px; min-height: 0; font-size: 13px; color: #cfcfd6; pointer-events: none; }
+.sel-slider .sf-box { position: relative; display: block; height: 30px; overflow: hidden; border: 1px solid #2c2d33; border-radius: 7px; background: #16171b; }
+.sel-slider .sf-box input.sl-range {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: linear-gradient(90deg, transparent calc((100% - 2px) * var(--l, 0) + 1px), var(--sl-fill, #2a3b57) 0, var(--sl-fill, #2a3b57) calc((100% - 2px) * var(--r, 0) + 1px), transparent 0);
+  cursor: ew-resize;
 }
+.sel-slider .sl-range::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+.sel-slider .sl-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 2px; height: 30px; border: 0; border-radius: 0; background: var(--sl-thumb, #7da2dc); }
+.sel-slider .sl-range::-moz-range-track { height: 100%; background: transparent; }
+.sel-slider .sl-range::-moz-range-thumb { width: 2px; height: 30px; border: 0; border-radius: 0; background: var(--sl-thumb, #7da2dc); }
+.sel-slider .sf-box .sf-num {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  bottom: 2px;
+  z-index: 2;
+  width: 56px;
+  height: auto;
+  flex: none;
+  padding: 0 8px 0 4px;
+  font-size: 13px;
+  text-align: right;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+}
+.sel-slider .sf-box .sf-num:focus { background: #0b0c0e; box-shadow: 0 0 0 1px var(--fam, #4f8cff) inset; }
+.sel-speed { --sl-fill: #5a4a2a; --sl-thumb: #d6b36a; }
+#layerOpacityField .sf-box .sf-num, #smLayerOpacityField .sf-box .sf-num { padding-right: 22px; }
+#layerOpacityField .sf-box::after, #smLayerOpacityField .sf-box::after { content: "%"; position: absolute; right: 9px; top: 50%; z-index: 2; transform: translateY(-50%); color: #8b909a; font-size: 12px; pointer-events: none; }
+
+/* Animation: one line showing the speed; opens to the speed slider and Randomize | Reset. */
+.sel-acc-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 13px;
+  text-align: left;
+  color: #cfcfd6;
+  background: #14151a;
+  border: 1px solid #2c2d33;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.sel-acc-head:hover { background: #1a1b20; }
+.sel-acc-head:focus-visible { outline: 2px solid var(--fam, #4fa3a0); outline-offset: 1px; }
+.sel-acc-chev { flex: none; transition: transform 0.15s; }
+.sel-acc.is-open .sel-acc-chev { transform: rotate(90deg); }
+.sel-acc-val { margin-left: auto; font-size: 12px; color: #8a8a92; }
+.sel-acc-body { padding: 8px 0 0; }
+.sel-acc-body[hidden] { display: none; }
+.sf-btns.sel-pair { grid-template-columns: minmax(0, 1fr) var(--dpx) minmax(0, 1fr); gap: 0 8px; margin: 8px 0 2px; }
+.sf-btns.sel-pair > button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; font-size: 13px; white-space: nowrap; border-radius: 7px; }
+.sf-btns.sel-pair > button:last-child:nth-child(odd) { grid-column: auto; }
+
+/* Clear all layers: set apart at the bottom, small and red (undoable). */
+.clear-row { display: flex; justify-content: flex-end; margin-top: 10px; padding-top: 8px; border-top: 1px solid #202127; }
+.clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  color: #e57373;
+  background: #1a1b1f;
+  border: 1px solid #4a1a14;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.clear-btn:hover { background: #280905; }
 
 /* Foldable panels and sub-sections: click the heading; a chevron shows the state. */
 .fold-head { cursor: pointer; user-select: none; position: relative; padding-right: 22px; }
@@ -1556,16 +1696,31 @@ body.sf-scrubbing, body.sf-scrubbing * { cursor: ew-resize !important; user-sele
   border-top: 2px solid var(--fam);
   border-radius: 6px;
 }
-.sel-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 4px; }
+/* Selection: column pairs (top / bottom), thin dividers between the columns */
+.sel-tiles { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px 10px; margin: 0 -9px 6px; }
+.sel-tiles > :nth-child(odd):nth-child(n+3) { position: relative; }
+.sel-tiles > :nth-child(odd):nth-child(n+3)::before {
+  position: absolute;
+  left: calc(-6px - var(--dpx) / 2);
+  top: -1px;
+  height: calc(200% + 10px);
+}
+/* Blend / Repeat sit in a tooltip wrapper (no border): same divider, offsets without the border. */
+.sel-tiles > .tip-wrap:nth-child(odd)::before { left: calc(-5px - var(--dpx) / 2); top: 0; height: calc(200% + 6px); }
 .icon-btn.tile-btn {
   flex: none;
   flex-direction: column;
-  gap: 3px;
-  min-height: 0;
-  padding: 6px 2px 4px;
-  font-size: 10.5px;
+  gap: 6px;
+  min-height: 62px;
+  padding: 9px 0 8px;
+  font-family: "Caudex", system-ui, sans-serif;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   color: #cfcfd6;
+  border-radius: 9px;
 }
+.icon-btn.tile-btn svg { width: 22px; height: 22px; }
 .tile-btn span, .flat-btn span, .remove-btn span { pointer-events: none; }
 .layer-list-head {
   display: flex;

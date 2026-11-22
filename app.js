@@ -2746,11 +2746,52 @@ function updateLayerListSelectionIn(api) {
     el.classList.toggle("active", id === t.activeLayerId);
     el.classList.toggle("multi-selected", selected.has(id) && id !== t.activeLayerId);
   });
+  refreshSelHeaderIn(api);
+}
+
+// The card on top of "Selected layer": icon + name of what the controls below edit. One layer: its name (as in the list)
+// with its type icon and colour; a whole group: the group's name and kind icon; several layers: "N layers"; nothing: a dim
+// "Nothing selected". Called from the list's selection update (every list rebuild, selection change, rename, undo) and from
+// refreshControls (type change).
+const SEL_HDR_MULTI_ICON = '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>';
+const SEL_HDR_NONE_ICON = '<rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3 3"/>';
+function refreshSelHeaderIn(api) {
+  const box = document.getElementById(api.headerId);
+  if (!box) return;
+  const t = api.target;
+  const selected = getSelectedLayersFrom(t);
+  let cls = "t-none", icon = SEL_HDR_NONE_ICON, name = "Nothing selected", meta = "";
+  if (selected.length) {
+    const g = selectedWholeGroup(t);
+    if (g) {
+      const kind = groupListKind(g);
+      cls = "k-" + kind;
+      icon = GROUP_KIND_ICONS[kind];
+      name = g.name;
+      meta = groupCardMeta(t, g);
+    } else if (selected.length > 1) {
+      cls = "t-multi";
+      icon = SEL_HDR_MULTI_ICON;
+      name = selected.length + " layers";
+    } else {
+      cls = "t-" + layerListKind(selected[0]);
+      icon = layerListIcon(api, selected[0]);
+      name = api.displayName(selected[0]);
+      meta = api.typeLabel(selected[0]);
+    }
+  }
+  box.className = "sel-hdr " + cls;
+  box.querySelector(".sel-hdr-ico").innerHTML = listSvg(icon, 20);
+  const nameEl = box.querySelector(".sel-hdr-name");
+  nameEl.textContent = name;
+  nameEl.title = name;
+  box.querySelector(".sel-hdr-meta").textContent = meta;
 }
 
 const circleApi = {
   target: state,
   listId: "layerList",
+  headerId: "layerSelHeader",
   iconSet: "circle",
   editing: null, // { kind: "layer" | "group", id } while a row's name is being edited
   push: pushHistory,
@@ -3951,6 +3992,22 @@ function setFieldValue(id, value) {
   if (el) el.value = value;
   const numEl = document.getElementById(id + "Num");
   if (numEl && document.activeElement !== numEl) numEl.value = value;
+  syncSliderBar(id);
+}
+
+// The bar-style sliders of the Selected layer section (class sl-range): the fill behind the bar follows the range value
+// (from the left edge, or from zero both ways when the range spans negative values), and the folded Animation row shows
+// the speed ("<id>Summary"). Called wherever a field value is set from the model.
+function syncSliderBar(id) {
+  const r = document.getElementById(id);
+  if (!r || !r.classList.contains("sl-range")) return;
+  const min = Number(r.min), max = Number(r.max);
+  const p = max > min ? (Math.min(max, Math.max(min, Number(r.value))) - min) / (max - min) : 0;
+  const zero = min < 0 && max > 0 ? -min / (max - min) : 0;
+  r.style.setProperty("--l", Math.min(p, zero));
+  r.style.setProperty("--r", Math.max(p, zero));
+  const sum = document.getElementById(id + "Summary");
+  if (sum) sum.textContent = "speed " + Number(Number(r.value).toFixed(2));
 }
 
 function refreshControls() {
@@ -3966,6 +4023,7 @@ function refreshControls() {
   // Opacity applies uniformly to every layer type, so it lives in the Layers panel
   // itself rather than any one type panel — handled before the early return below so
   // it still reflects "no active layer" (disabled) correctly.
+  refreshSelHeaderIn(circleApi);
   refreshGroupScale(circleApi);
   refreshBlendUI();
   refreshRepeatUI();
@@ -10550,6 +10608,7 @@ function smUpdateLayerListSelection() {
 const smApi = {
   target: smState,
   listId: "smLayerList",
+  headerId: "smLayerSelHeader",
   iconSet: "straight",
   editing: null,
   push: smPushHistory,
@@ -11334,6 +11393,7 @@ function smSetFieldValue(id, value) {
   if (el) el.value = value;
   const numEl = document.getElementById(id + "Num");
   if (numEl && document.activeElement !== numEl) numEl.value = value;
+  syncSliderBar(id);
 }
 
 function smRefreshControls() {
@@ -11345,6 +11405,7 @@ function smRefreshControls() {
   const textPanel = document.getElementById("smTextPanel");
   const panels = [guidePanel, motifPanel, linePanel, shapePanel, textPanel];
 
+  refreshSelHeaderIn(smApi);
   refreshGroupScale(smApi);
   document.getElementById("smLayerOpacityField").classList.toggle("disabled", !active);
   smSetFieldValue("smLayerOpacity", active ? (active.opacity != null ? active.opacity : 100) : 100);
@@ -12951,6 +13012,37 @@ resetPreviewView();
   });
 })();
 
+// --- Selected layer: the Animation row folds to one line (showing the speed); open / closed is remembered in this browser ---
+(function initSelAccordions() {
+  const STORE = "atelier.selAnimOpen.v1";
+  let open;
+  try {
+    open = new Set(JSON.parse(localStorage.getItem(STORE) || "[]"));
+  } catch (e) {
+    open = new Set();
+  }
+  document.querySelectorAll(".sel-acc-head").forEach((head) => {
+    const body = document.getElementById(head.getAttribute("aria-controls"));
+    const apply = () => {
+      const on = open.has(head.id);
+      head.setAttribute("aria-expanded", String(on));
+      head.parentElement.classList.toggle("is-open", on);
+      body.hidden = !on;
+    };
+    apply();
+    head.addEventListener("click", () => {
+      if (open.has(head.id)) open.delete(head.id);
+      else open.add(head.id);
+      apply();
+      try {
+        localStorage.setItem(STORE, JSON.stringify([...open]));
+      } catch (e) {
+        /* storage blocked: the fold still works for this visit */
+      }
+    });
+  });
+})();
+
 // --- Instant tooltips: any element with data-tip shows its text after ~150 ms (hover or focus) ---
 (function initTips() {
   const bubble = document.createElement("div");
@@ -13036,7 +13128,9 @@ resetPreviewView();
       const n = opts.length;
       const longest = Math.max(0, ...opts.map((o) => o.textContent.split(" (")[0].trim().length));
       const cols = n <= 2 ? 2 : n === 3 ? 3 : n === 4 ? 2 : longest <= 11 ? 3 : 2;
-      group.style.gridTemplateColumns = "repeat(6, minmax(0, 1fr))";
+      const tiles = select.id === "layerTypeSelect" || select.id === "smLayerTypeSelect"; // one row of equal tiles
+      group.classList.toggle("sf-opts-tiles", tiles);
+      group.style.gridTemplateColumns = tiles ? `repeat(${n}, minmax(0, 1fr))` : "repeat(6, minmax(0, 1fr))";
       const span = 6 / cols;
       const rem = n % cols;
       opts.forEach((o, i) => {
@@ -13052,7 +13146,7 @@ resetPreviewView();
         b.setAttribute("aria-label", full);
         b.disabled = o.disabled;
         const inLast = rem && i >= n - rem;
-        b.style.gridColumn = `span ${inLast ? 6 / rem : span}`;
+        if (!tiles) b.style.gridColumn = `span ${inLast ? 6 / rem : span}`;
         group.appendChild(b);
       });
       sync();
@@ -13202,4 +13296,15 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   };
   setup("layerList", "circle");
   setup("smLayerList", "straight");
+})();
+
+(() => {
+  // Column dividers are one device pixel wide: --dpx = 1 / devicePixelRatio rounded UP to the 1/64 px layout grid (rounding down collapses the box to 0 px at some scales) (also re-armed when the ratio changes without a resize).
+  const setDpx = () => {
+    document.documentElement.style.setProperty("--dpx", (Math.ceil(64 / (window.devicePixelRatio || 1)) / 64) + "px");
+    const mq = window.matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
+    mq.addEventListener("change", setDpx, { once: true });
+  };
+  setDpx();
+  window.addEventListener("resize", setDpx);
 })();

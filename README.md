@@ -70,6 +70,15 @@ Both modes share the layer list, roughness and mask controls.
 | Space + drag | Pan |
 | F / 0 / 1 | Fit design / fit centre / 100% |
 
+## About AI
+
+Ornament Atelier is a tool for making art, in the same way a vector editor or a paint program is. It does not make art for you.
+
+- **No generative AI inside.** The app contains no image model and no text model, sends nothing to any server, and works offline. Every ring, letter and motif in a design is placed by the person using it; the app only does geometry: repeating, bending, masking and exporting what you give it.
+- **Your work stays yours.** Your motifs, fonts and projects never leave your computer and are never used to train anything.
+- **Where AI was used: writing the code.** The app was designed by an artist, and its source code was written with the help of an AI coding assistant, directed and checked feature by feature. Every design decision, from the layout of each panel to how a blend or a mask should behave, comes from a human.
+- **Why this matters.** Generative image models are trained on artists' work and produce images in their place. This project goes the other way: it uses AI the way a studio uses any power tool, to build an instrument that leaves the creative decisions with the artist.
+
 ## Fonts
 
 The built-in fonts are licensed under the SIL Open Font License 1.1; the licence texts are in `fonts/licenses/`.
