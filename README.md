@@ -29,7 +29,7 @@ Both modes share the layer list, roughness and mask controls.
 - **Shape** – built-in polygons and basic shapes with fill and stroke.
 - **Line** – short strokes repeated around the ring, like the ticks of a dial.
 - **Straight line** – a free line with its own angle, length and offset, solid, dashed or dotted; useful for axes and starbursts.
-- **Text** – one or more lines set letter by letter along the ring or straight out from the centre like spokes, with alignment, fit-to-arc and character settings: leading, tracking, kerning, horizontal and vertical scale, baseline shift, letter rotation, all caps, small caps, underline and strikethrough. Pick a built-in font, load a font file or use an installed font (Chrome and Edge); fonts are saved with the project. Symbol fonts come with a glyph picker.
+- **Text** – one or more lines set letter by letter along the ring, straight out from the centre like spokes, or as plain straight text anywhere that you can turn as a whole (Straight layout), with alignment, fit-to-arc and character settings: leading, tracking, kerning, horizontal and vertical scale, baseline shift, letter rotation, all caps, small caps, underline and strikethrough. Pick a built-in font, load a font file or use an installed font (Chrome and Edge); fonts are saved with the project. Symbol fonts come with a glyph picker.
 
 ## Main tools
 
@@ -43,6 +43,7 @@ Both modes share the layer list, roughness and mask controls.
 - **Handles and badges** – drag a layer's origin, radius or rotation in the preview, and edit count or size from small badges next to it.
 - **Layer list** – drag layers into and out of groups, click a layer to select just that layer, Shift+click for its group, fold or unfold every group with the two buttons above the list, and deselect with Esc.
 - **Camera** – the canvas has no edge; zoom, pan, fit the design or the centre.
+- **Help on hover** – rest the pointer on a control for a second and a help card explains it; press and hold on a touch screen. The **Help on hover** button next to the zoom controls switches it off (the plain tooltips come back).
 
 ## Export
 

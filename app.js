@@ -201,7 +201,8 @@ const fontRegistry = new Map(); // id -> { id, name, dataUrl, family, status, re
 const TEXT_STYLE_DEFAULTS = {
   leading: 120, kerning: "auto", scaleX: 100, scaleY: 100, baselineShift: 0, charRotation: 0,
   allCaps: false, smallCaps: false, underline: false, strike: false,
-  textDirection: "around", textRead: "outward", // Ring mode: along the ring, or radial = a straight ray from the centre
+  textDirection: "around", textRead: "outward", // Ring mode: along the ring, radial = a straight ray from the centre, straight = plain text on a baseline at the origin
+  wordRotation: 0, // straight layout only: turns the whole text block (degrees, clockwise) about the layer origin
 };
 const SMALL_CAPS_RATIO = 0.75;
 
@@ -855,6 +856,11 @@ function textIsRadial(layer) {
   return layer.textDirection === "radial";
 }
 
+// Straight layout: plain text on a straight baseline at the layer's origin, turned as a whole by wordRotation.
+function textIsStraight(layer) {
+  return layer.type === "text" && layer.textDirection === "straight";
+}
+
 function ringTextStats(layer) {
   const font = resolveFont(layer.fontId);
   if (!font) return null;
@@ -881,6 +887,10 @@ function updateTextFitHint(layer) {
   const st = ringTextStats(layer);
   if (!st) {
     el.textContent = "";
+    return;
+  }
+  if (textIsStraight(layer)) {
+    el.textContent = `Fit to arc does not apply to straight text. Text length ${Math.round(st.len / Math.max(1, Math.floor(layer.count) || 1)).toLocaleString("en-US")} units.`;
     return;
   }
   if (textIsRadial(layer)) {
@@ -1019,7 +1029,7 @@ function radialFrame(layer, baseAngle, spin) {
 function drawRadialText(g, layer) {
   const layout = radialTextLayout(layer);
   if (!layout) return;
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
   const frames = layout.angles.map((a) => radialFrame(layer, a, spin));
   appendTextGlyphs(g, layer, layout, "tg", (gl) => {
     const f = frames[gl.copy];
@@ -1032,6 +1042,93 @@ function drawRadialText(g, layer) {
     const [x1, y1] = f.at(rule.u1, rule.w - off);
     return `M ${fmt(x0)} ${fmt(y0)} L ${fmt(x1)} ${fmt(y1)} `;
   });
+}
+
+// Straight text: one copy of the run on a straight baseline at the layer's origin (the canvas centre
+// before the layer's origin shift). `u` runs along the baseline from the origin (left / centre / right
+// alignment decides where the run starts), `w` is the row offset to the reader's down side. The origin sits
+// on the vertical middle of the text block: the middle of the cap height of the middle line (an even number
+// of lines straddles it). Count, Start angle, arc cuts and gaps do not apply.
+function straightTextLayout(layer) {
+  const font = resolveFont(layer.fontId);
+  if (!font) return null;
+  const S = Math.max(1, layer.size);
+  const sp = ((layer.letterSpacing || 0) / 100) * S;
+  const st = textStyle(layer);
+  const align = layer.textAlign || "center";
+  const glyphs = [];
+  const rules = [];
+  const lines = String(layer.text ?? "").split(/\r?\n/);
+  const mid = (lines.length - 1) / 2;
+  lines.forEach((line0, row) => {
+    if (!line0.trim()) return;
+    const w = (row - mid) * S * st.lead;
+    const line = st.caps ? line0.toUpperCase() : line0;
+    const run = measureRun(font, line, st.kernNone, st.small);
+    const n = run.clusters.length;
+    const runLen = run.total * S * st.sx + (n - 1) * sp;
+    const from = align === "left" ? 0 : align === "right" ? -runLen : -runLen / 2;
+    const sgn = layer.flipHorizontal ? -1 : 1; // Flip horizontally mirrors the run about the origin
+    run.clusters.forEach((cl, i) => {
+      const centre = from + cl.pen * S * st.sx + i * sp + (cl.w * S * st.sx) / 2;
+      glyphs.push({ ch: cl.ch, u: sgn * centre, w, row, copy: 0, adv: cl.w * S, k: cl.k });
+    });
+    const a = sgn * from, b = sgn * (from + runLen);
+    rules.push({ row, w, copy: 0, u0: Math.min(a, b), u1: Math.max(a, b) });
+  });
+  return { font, glyphs, rules, st, capHalf: (capRatioOf(font) * S) / 2 };
+}
+
+function textWordRotation(layer) {
+  const v = Number(layer.wordRotation);
+  return Number.isFinite(v) ? v : 0;
+}
+
+// The turn frame of a straight text: word rotation plus the animation spin, about the origin (canvas centre).
+function straightTextFrame(layer, spin) {
+  const rot = textWordRotation(layer) + spin;
+  const rad = (rot * Math.PI) / 180;
+  const ex = Math.cos(rad), ey = Math.sin(rad);
+  return { rotDeg: rot, at: (u, w) => [CENTER + ex * u - ey * w, CENTER + ey * u + ex * w] };
+}
+
+function drawStraightText(g, layer) {
+  const layout = straightTextLayout(layer);
+  if (!layout) return;
+  const f = straightTextFrame(layer, layerSpin(layer));
+  appendTextGlyphs(g, layer, layout, "tg", (gl) => {
+    const [x, y] = f.at(gl.u, gl.w);
+    return { x, y, rotation: f.rotDeg + layer.rotation };
+  });
+  appendTextRules(g, layer, layout, (rule, off) => {
+    const [x0, y0] = f.at(rule.u0, rule.w - off);
+    const [x1, y1] = f.at(rule.u1, rule.w - off);
+    return `M ${fmt(x0)} ${fmt(y0)} L ${fmt(x1)} ${fmt(y1)} `;
+  });
+}
+
+// Where the text of a layer sits now, as the middle of its glyph positions (canvas coordinates, origin shift
+// included); null without glyphs. Used to keep the text where it is when the layout is switched to Straight.
+function textVisualCentre(layer) {
+  const p = placementOf(layer);
+  const pts = [];
+  if (textIsRadial(layer)) {
+    const layout = radialTextLayout(layer);
+    if (!layout) return null;
+    const f = radialFrame(layer, layout.angles[0], 0);
+    for (const gl of layout.glyphs) if (gl.copy === 0) pts.push(f.at(gl.u, gl.w));
+  } else {
+    const layout = ringTextLayout(layer);
+    if (!layout) return null;
+    for (const gl of layout.glyphs) {
+      if (gl.copy !== 0) continue;
+      const a = ((gl.angle - 90) * Math.PI) / 180;
+      pts.push([CENTER + gl.rowR * Math.cos(a), CENTER + gl.rowR * Math.sin(a)]);
+    }
+  }
+  if (!pts.length) return null;
+  const xs = pts.map((q) => q[0] + p.originX), ys = pts.map((q) => q[1] + p.originY);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
 }
 
 // --- Glyph bitmaps ---
@@ -1186,11 +1283,12 @@ function appendTextRules(g, layer, layout, segment) {
 
 function drawRingText(g, layer) {
   convertLegacyTextSize(layer);
+  if (textIsStraight(layer)) return drawStraightText(g, layer);
   if (textIsRadial(layer)) return drawRadialText(g, layer);
   const layout = ringTextLayout(layer);
   if (!layout) return;
   // Same continuous degrees/second spin as distributeAngles: it shifts the POSITION.
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
   appendTextGlyphs(g, layer, layout, "tg", (gl) => {
     const angle = gl.angle + spin;
     const a = ((angle - 90) * Math.PI) / 180;
@@ -1221,10 +1319,10 @@ function drawRingText(g, layer) {
 // the row's radius becomes y (like distributeStraight, letters stay upright there).
 function drawRingTextStrip(g, layer, maxR, padY, centerX) {
   convertLegacyTextSize(layer);
-  if (textIsRadial(layer)) return; // radial text has no unrolled form: not shown in the preview
+  if (textIsRadial(layer) || textIsStraight(layer)) return; // radial and straight text have no unrolled form: not shown in the preview
   const layout = ringTextLayout(layer);
   if (!layout) return;
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
   appendTextGlyphs(g, layer, layout, "tgs", (gl) => {
     let norm = (((gl.angle + spin) % 360) + 360) % 360;
     if (norm > 180) norm -= 360;
@@ -1272,7 +1370,7 @@ const CONTROL_PROPERTY = {
   shapeStrokeWidth: "strokeWidth", shapeStrokeColor: "strokeColor",
   shapeCount: "count", shapeStartAngle: "startAngle",
   shapeFlip: "flip", shapeFlipHorizontal: "flipHorizontal", shapeAlternateFlip: "alternateFlip", shapeFlipOffset: "flipOffset",
-  textFont: "fontId", textColor: "textColor", textLetterSpacing: "letterSpacing", textAlign: "textAlign", textFitArc: "fitArc", textDirection: "textDirection", textRead: "textRead",
+  textFont: "fontId", textColor: "textColor", textLetterSpacing: "letterSpacing", textAlign: "textAlign", textFitArc: "fitArc", textDirection: "textDirection", textRead: "textRead", textWordRotation: "wordRotation",
   textLeading: "leading", textKerning: "kerning", textScaleX: "scaleX", textScaleY: "scaleY", textBaseline: "baselineShift", textCharRotation: "charRotation",
   textAllCaps: "allCaps", textSmallCaps: "smallCaps", textUnderline: "underline", textStrike: "strike",
   straightAngle: "angle", straightLength: "length", straightOffset: "offset", straightStrokeWidth: "strokeWidth",
@@ -2823,7 +2921,7 @@ const BLEND_EASINGS = {
   easeOut: (t) => 1 - (1 - t) * (1 - t),
   easeInOut: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
 };
-const BLEND_ANGLE_KEYS = new Set(["startAngle", "rotation", "arcStart", "angle"]);
+const BLEND_ANGLE_KEYS = new Set(["startAngle", "rotation", "arcStart", "angle", "wordRotation"]);
 const BLEND_ROUND_KEYS = new Set(["count", "gapCount"]);
 const BLEND_SKIP_KEYS = new Set(["id", "groupId", "naturalWidth", "naturalHeight", "textBoxW", "textBoxH"]);
 const BLEND_HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -3013,7 +3111,8 @@ function blendSteps(g, start, end) {
   const sp = around ? placementOf(start) : null;
   const out = [];
   for (let i = 1; i <= steps; i++) {
-    let mixed = blendMixLayer(start, end, around ? plan.steps[i - 1].w : ease(i / (steps + 1)));
+    const wMix = around ? plan.steps[i - 1].w : ease(i / (steps + 1));
+    let mixed = blendMixLayer(start, end, wMix);
     if (around) {
       mixed.originX = sp.originX;
       mixed.originY = sp.originY;
@@ -3026,6 +3125,7 @@ function blendSteps(g, start, end) {
     mixed._blendStep = i;
     mixed._blendGroup = g.id;
     mixed._blendStart = start.id;
+    mixed._blendW = wMix; // how far this step is from start (0) to end (1): the animation export blends the two layers' export speeds with it
     out.push(blendMemo(`${g.id}:${i}`, mixed));
   }
   return out;
@@ -4071,7 +4171,7 @@ function refreshControls() {
   setFieldValue("placeGapSize", place.gapSize);
   // A straight line has no circle to cut, so the arc and gap fields don't apply to it (nor to
   // a selection that includes one: those fields only show where every layer has them).
-  document.querySelectorAll("#placementPanel [data-arc-only]").forEach((el) => (el.style.display = selection.some((l) => l.type === "straight") ? "none" : ""));
+  document.querySelectorAll("#placementPanel [data-arc-only]").forEach((el) => (el.style.display = selection.some((l) => l.type === "straight" || textIsStraight(l)) ? "none" : ""));
 
   [ringPanel, motifPanel, linePanel, shapePanel, textPanel, straightPanel].forEach((p) => p.classList.remove("disabled"));
   if (mixedTypes) {
@@ -4137,15 +4237,25 @@ function refreshControls() {
       document.getElementById("textFitArc").checked = !!active.fitArc;
       {
         const radial = textIsRadial(active);
-        document.getElementById("textDirection").value = radial ? "radial" : "around";
+        const flat = textIsStraight(active);
+        document.getElementById("textDirection").value = flat ? "straight" : radial ? "radial" : "around";
         document.getElementById("textRead").value = active.textRead === "inward" ? "inward" : "outward";
         document.getElementById("textReadField").style.display = radial ? "" : "none";
-        document.getElementById("textFitRow").style.display = radial ? "none" : "";
+        document.getElementById("textFitRow").style.display = radial || flat ? "none" : "";
+        setFieldValue("textWordRotation", Math.round(wrapDegrees(textWordRotation(active)) * 100) / 100);
+        document.getElementById("textWordRotationField").style.display = flat ? "" : "none";
         const opts = document.getElementById("textAlign").options;
-        const labels = radial
+        const labels = flat
+          ? ["Left (starts at the origin)", "Centre (centred on the origin)", "Right (ends at the origin)"]
+          : radial
           ? ["Start (starts at the radius)", "Centre (centred on the radius)", "End (ends at the radius)"]
           : ["Left (starts at the start angle)", "Centre (centred on it)", "Right (ends at it)"];
         for (let i = 0; i < 3 && i < opts.length; i++) opts[i].textContent = labels[i];
+        // Straight layout has no ring: Radius, Count, Start angle, Follow ring and Alternate flip (one copy) do not apply
+        for (const id of ["motifRadius", "motifCount", "motifStartAngle", "motifFollowRing", "motifAlternateFlip"]) {
+          const box = document.getElementById(id).closest(".sf, .sf-toggle");
+          if (box) box.style.display = flat ? "none" : "";
+        }
       }
       updateTextFitHint(active);
     }
@@ -4157,6 +4267,12 @@ function refreshControls() {
     }
     // Text always follows the ring letter by letter, so there is nothing to bend.
     document.getElementById("motifBendField").style.display = isText ? "none" : "";
+    if (!isText) {
+      for (const id of ["motifRadius", "motifCount", "motifStartAngle", "motifFollowRing", "motifAlternateFlip"]) {
+        const box = document.getElementById(id).closest(".sf, .sf-toggle");
+        if (box) box.style.display = "";
+      }
+    }
     if (hasImage) {
       document.getElementById("motifPreviewImg").src = active.imageDataUrl;
       document.getElementById("motifFileName").textContent = active.imageName || "Image loaded";
@@ -4503,7 +4619,21 @@ bindControl("textSmallCaps", (l, el) => (l.smallCaps = el.checked));
 bindControl("textUnderline", (l, el) => (l.underline = el.checked));
 bindControl("textStrike", (l, el) => (l.strike = el.checked));
 bindControl("textFitArc", (l, el) => (l.fitArc = el.checked));
-bindControl("textDirection", (l, el) => (l.textDirection = el.value === "radial" ? "radial" : "around"));
+bindControl("textDirection", (l, el) => {
+  const to = el.value === "straight" ? "straight" : el.value === "radial" ? "radial" : "around";
+  if (to === "straight" && !textIsStraight(l)) {
+    // Switching to Straight: the origin goes to where the text is now (its visual centre), centred, not turned.
+    const c = textVisualCentre(l);
+    if (c) {
+      l.originX = Math.round((c.x - CENTER) * 10) / 10;
+      l.originY = Math.round((c.y - CENTER) * 10) / 10;
+    }
+    l.textAlign = "center";
+    l.wordRotation = 0;
+  }
+  l.textDirection = to;
+});
+bindControl("textWordRotation", (l, el) => (l.wordRotation = wrapDegrees(Number(el.value))));
 bindControl("textRead", (l, el) => (l.textRead = el.value === "inward" ? "inward" : "outward"));
 // bindControl closes an undo gesture on 'change', which for a textarea only fires on
 // blur — so a whole typing session would be ONE undo step. Close it after a pause too:
@@ -4680,6 +4810,46 @@ function getAnimElapsedSeconds() {
   return animTimeOverride != null ? animTimeOverride : (performance.now() - animStartTime) / 1000;
 }
 
+// Circle animation export: while it renders, every layer's speed is snapped to a whole number
+// of turns per loop (exportSpeedL = the loop length in seconds), so the last frame flows into the
+// first. The layers' own animSpeed is never touched; every spin in Circle mode reads it through here.
+let exportSpeedL = null;
+
+function snapSpeedToLoop(speed, loopSeconds) {
+  if (!speed) return 0;
+  const turns = Math.max(1, Math.round((Math.abs(speed) * loopSeconds) / 360)); // never fewer than one turn: it must keep moving
+  return (Math.sign(speed) * turns * 360) / loopSeconds;
+}
+
+function layerSpeedDeg(layer) {
+  return exportSpeedL == null ? layer.animSpeed || 0 : snapSpeedToLoop(exportBaseSpeed(layer), exportSpeedL);
+}
+
+// Layer ids the user switched off in the Animation export panel: they stand still in the exported clip (session only,
+// the project's own speeds are never touched). A drawn layer that is not a real project layer follows its source:
+// a Repeat copy takes its source's switch; a Blend step takes the mix of its start and end layer's export speeds
+// (a switched-off one counts as 0), so a step only stands still when both are off.
+const circleAnimOff = new Set();
+
+function exportBaseSpeed(layer) {
+  const own = layer.animSpeed || 0;
+  if (!circleAnimOff.size) return own;
+  if (layer._blendStep != null && layer._blendW != null) {
+    const g = groupById(state, layer._blendGroup);
+    const start = g && g.blend ? state.layers.find((l) => l.id === g.blend.startId) : null;
+    const end = g && g.blend ? state.layers.find((l) => l.id === g.blend.endId) : null;
+    if (!start || !end || !(circleAnimOff.has(start.id) || circleAnimOff.has(end.id))) return own;
+    const s0 = circleAnimOff.has(start.id) ? 0 : start.animSpeed || 0;
+    const s1 = circleAnimOff.has(end.id) ? 0 : end.animSpeed || 0;
+    return s0 + (s1 - s0) * layer._blendW;
+  }
+  return circleAnimOff.has(layer._repeatSrc ?? layer.id) ? 0 : own;
+}
+
+function layerSpinDeg(layer) {
+  return layerSpeedDeg(layer) * getAnimElapsedSeconds();
+}
+
 // Pixels contributed by ONE tile-width shift per loop at the current instant — multiply
 // by a layer's own animSpeed (a signed integer count of tile-widths per loop) to get its
 // actual shift. Because that's always a whole multiple of the tile width right at the
@@ -4734,10 +4904,46 @@ function animationTick(now) {
   lastTickTime = now;
   if (now - lastAnimRenderTime >= 1000 / previewFps - frameDelta / 2) {
     lastAnimRenderTime = now;
-    if (currentMode === "circle") render();
-    else smRender();
+    renderLiveFrame();
   }
   requestAnimationFrame(animationTick);
+}
+
+// While a long export is waiting on an await (rasterizing, zipping), the shared state is
+// swapped to its capture setup (frozen clock, one layer, export box...). A live frame drawn
+// then would show that setup — frozen at t=0, one layer at a time — and the preview looked
+// stuck. The export registers `exportLiveView` (what the live view should look like) and
+// this draws the live frame inside a temporary swap back to it. The swap is synchronous and
+// the export's own capture (render then read the SVG) is synchronous too, so they never
+// overlap. Cleared by the export in its `finally`, error or cancel included.
+let exportLiveView = null; // { layers?, override } or null
+function renderLiveFrame() {
+  const v = exportLiveView;
+  if (!v) {
+    if (currentMode === "circle") render();
+    else smRender();
+    return;
+  }
+  const saved = { layers: state.layers, ovr: animTimeOverride, box: exportBoxOverride, hid: exportShowHidden, blend: blendExpansionOff, hires: brushHiRes, snap: exportSpeedL };
+  if (v.layers) state.layers = v.layers;
+  animTimeOverride = v.override;
+  exportBoxOverride = null;
+  exportShowHidden = false;
+  blendExpansionOff = false;
+  brushHiRes = false;
+  exportSpeedL = null;
+  try {
+    if (currentMode === "circle") render();
+    else smRender();
+  } finally {
+    state.layers = saved.layers;
+    animTimeOverride = saved.ovr;
+    exportBoxOverride = saved.box;
+    exportShowHidden = saved.hid;
+    blendExpansionOff = saved.blend;
+    brushHiRes = saved.hires;
+    exportSpeedL = saved.snap;
+  }
 }
 
 // Starts the shared rAF loop only while something actually needs it, rather than
@@ -4860,7 +5066,7 @@ function distributeAngles(layer) {
   // Circle mode is a live visualizer only (no export loop to keep seamless), so speed
   // is just plain degrees/second — continuous and free-running, not quantized to whole
   // turns per shared loop the way Straight mode's exported animation still needs.
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
 
   layerAngles(layer).forEach((baseAngleDeg, index) => {
     const angleDeg = baseAngleDeg + spin;
@@ -4929,7 +5135,7 @@ function distributeStraight(layer, maxR, padY, centerX) {
   // not rotation — this view never rotated items by position anyway (no followRing
   // equivalent here), so rotation stays exactly layer.rotation, unanimated. Same
   // continuous degrees/second speed as distributeAngles, for the same reason.
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
   return layerAngles(layer).map((baseAngleDeg, index) => {
     const angleDeg = baseAngleDeg + spin;
     let norm = ((angleDeg % 360) + 360) % 360; // [0, 360)
@@ -5836,7 +6042,7 @@ function drawBrushRing(g, layer, arc) {
     if (!r) return false;
     rasters.push(r);
   }
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
   const turn = document.createElementNS(SVG_NS, "g");
   const base = full ? placementOf(layer).arcStart + (layer.startAngle || 0) : 0;
   const rot = spin + base;
@@ -6096,7 +6302,7 @@ function drawRing(g, layer, roughness) {
 // piece group (not baked into the angles) so the roughened points stay cached and the
 // jitter doesn't shimmer while it turns.
 function drawRingArcs(g, layer, pieces, roughness) {
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
   const turn = document.createElementNS(SVG_NS, "g");
   if (spin) turn.setAttribute("transform", `rotate(${spin} ${CENTER} ${CENTER})`);
   g.appendChild(turn);
@@ -6446,7 +6652,7 @@ function drawLine(g, layer, items, roughness, roughScale = ROUGH_SCALE) {
 function straightLineAngles(layer) {
   const n = Math.max(1, Math.floor(layer.count || 1));
   const span = layer.offset ? 360 : 180;
-  const spin = (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  const spin = layerSpinDeg(layer);
   const angles = [];
   for (let i = 0; i < n; i++) angles.push(layer.angle + spin + (i * span) / n);
   return angles;
@@ -7007,7 +7213,7 @@ const HANDLE_BLUE = "#4f8cff";
 const HANDLE_AMBER = "#ffb454";
 
 function layerSpin(layer) {
-  return (layer.animSpeed || 0) * getAnimElapsedSeconds();
+  return layerSpinDeg(layer);
 }
 
 // While render() runs, the Ring editor's screen scale is the one read BEFORE the SVG was rebuilt
@@ -7064,6 +7270,11 @@ function layerAnchor(layer) {
   if (layer.type === "straight") {
     const e = straightEnds(layer);
     return { x: e.p2.x, y: e.p2.y, ang: e.ang };
+  }
+  if (textIsStraight(layer)) {
+    // straight text has no ring: its anchor is the origin, the knob points along the block's "up"
+    const p0 = placementOf(layer);
+    return { x: CENTER + p0.originX, y: CENTER + p0.originY, ang: textWordRotation(layer) + layerSpin(layer) };
   }
   if (!(layer.radius > 0)) return null;
   const p = placementOf(layer);
@@ -7181,6 +7392,12 @@ function appendLayerHandles(svg) {
       appendHandleGroup(svg, e.p2.x, e.p2.y, e.ang, unit, end("end2") + ROTATE_HANDLE_MARKUP(layer.id));
       continue;
     }
+    if (textIsStraight(layer)) {
+      // no radius ball (nothing to size): only the rotate knob, turning the whole block about the origin
+      const a = layerAnchor(layer);
+      appendHandleGroup(svg, a.x, a.y, a.ang, unit, ROTATE_HANDLE_MARKUP(layer.id));
+      continue;
+    }
     if (!(layer.radius > 0)) continue;
     const p = placementOf(layer);
     const ang = visibleArc(layer).pieces[0][0] + layerSpin(layer);
@@ -7251,6 +7468,7 @@ function badgeField(layer, kind) {
   if (layer.type === BLEND_STEPS_PROXY) return kind === "count" ? { key: "steps", min: 1, max: BLEND_MAX_STEPS } : null;
   if (layer.type === GROUP_SCALE_PROXY) return kind === "size" ? { key: "scale", min: 1, max: 1000 } : null;
   if (kind === "count") {
+    if (textIsStraight(layer)) return null; // one copy: no Count badge
     const r = COUNT_RANGE[layer.type];
     return r ? { key: "count", min: r[0], max: r[1] } : null;
   }
@@ -7352,7 +7570,7 @@ function appendValueBadges(svg) {
   const p = ga ? { originX: ga.x - CENTER, originY: ga.y - CENTER } : placementOf(lead);
   // Away from the radius and rotate handles (which sit at the arc start, out along that
   // ray); a straight line's handles are on its ends, so its badges go to one side instead.
-  const base = grouped ? ga.ang + 180 : lead.type === "straight" ? lead.angle + 90 : (lead.radius > 0 ? visibleArc(lead).pieces[0][0] : 0) + 180;
+  const base = grouped ? ga.ang + 180 : lead.type === "straight" ? lead.angle + 90 : textIsStraight(lead) ? textWordRotation(lead) + 180 : (lead.radius > 0 ? visibleArc(lead).pieces[0][0] : 0) + 180;
   kinds.forEach((kind, i) => {
     const u = unitVector(kinds.length === 1 ? base : base + (i === 0 ? -BADGE_SPREAD_DEG : BADGE_SPREAD_DEG));
     const g = document.createElementNS(SVG_NS, "g");
@@ -8131,6 +8349,7 @@ function endOriginDrag(e) {
 let handleDrag = null;
 
 function rotateKeyOf(layer) {
+  if (textIsStraight(layer)) return "wordRotation"; // straight text turns as a whole about its origin
   return layer.type === "ring" ? "arcStart" : layer.type === "straight" ? "angle" : "startAngle";
 }
 
@@ -8161,7 +8380,7 @@ function beginHandleDrag(e, kind, layerId) {
     const rk = rotateKeyOf(l);
     base.set(l.id, {
       radius: l.radius,
-      rot: l[rk],
+      rot: l[rk] ?? 0,
       rotation: l.rotation,
       angle: l.angle, length: l.length, offset: l.offset,
       originX: placementOf(l).originX,
@@ -8213,7 +8432,8 @@ function moveHandleDrag(e) {
   let readout = "";
 
   if (d.kind === "radius" || d.kind === "groupradius") {
-    const rings = targets.filter((l) => d.base.get(l.id) && l.radius != null);
+    const rings = targets.filter((l) => d.base.get(l.id) && l.radius != null && !textIsStraight(l));
+    if (rings.length === 0) return;
     const dist = (q) => Math.hypot(q.x - d.origin.x, q.y - d.origin.y);
     let delta = dist(pt) - dist(d.start);
     const r0 = d.base.get(lead.id).radius;
@@ -9256,7 +9476,8 @@ function renderStraight(list = blendRenderLayers(state).list) {
   const svg = document.getElementById("straightCanvas");
   svg.innerHTML = "";
   // Free straight lines belong to no ring, so there is nothing to unroll for them.
-  const stripLayers = list.filter((l) => l.type !== "straight");
+  // (straight-layout text is not shown in the preview either, so it does not size the strip)
+  const stripLayers = list.filter((l) => l.type !== "straight" && !textIsStraight(l));
   if (stripLayers.length === 0) {
     straightExportWidth = CANVAS_SIZE;
     straightExportHeight = 400;
@@ -9705,7 +9926,9 @@ let pngSequenceRunId = 0;
 
 let pngSequenceCancel = null; // set while an export runs: calls it to cancel that run
 
-async function exportPngSequence({ getSvgString, width, height, loopDuration, fps, renderFn, filenamePrefix, statusElId, buttonId }) {
+// `prepare` (optional, Circle): runs once the live view is protected and before frame 0 (it pins the speeds,
+// framing and so on); `cleanup` (optional) undoes it in the finally. Straight passes neither.
+async function exportPngSequence({ getSvgString, width, height, loopDuration, fps, renderFn, filenamePrefix, statusElId, buttonId, prepare, cleanup }) {
   const runId = ++pngSequenceRunId;
   let cancelled = false;
   const isCurrent = () => runId === pngSequenceRunId;
@@ -9722,7 +9945,9 @@ async function exportPngSequence({ getSvgString, width, height, loopDuration, fp
   };
   const frameCount = Math.max(2, Math.round(loopDuration * fps));
   const digits = Math.max(4, String(frameCount).length);
+  exportLiveView = { override: null }; // the preview keeps its own live clock while the frames render
   try {
+    if (prepare) prepare();
     const files = [];
     // Each frame is PNG-encoded and its canvas dropped immediately (onFrame doesn't
     // keep a reference), so only one raw canvas is ever alive at a time — see
@@ -9755,8 +9980,11 @@ async function exportPngSequence({ getSvgString, width, height, loopDuration, fp
     // Only the run that still owns the clock may reset it; a superseded run doing this
     // would yank animTimeOverride out from under the export that replaced it.
     if (isCurrent()) {
+      exportLiveView = null;
+      if (cleanup) cleanup();
       animTimeOverride = null;
       renderFn();
+      ensureAnimationRunning();
       pngSequenceCancel = null;
       if (btn) btn.textContent = btnLabel;
     }
@@ -9858,6 +10086,7 @@ async function exportLayersZip(opts) {
   exportShowHidden = opts.includeHidden;
   blendExpansionOff = true; // the list above already holds the in-betweens
   brushHiRes = true; // art brush bitmaps at export resolution
+  exportLiveView = { layers: originalLayers, override: originalOverride }; // the preview keeps animating meanwhile
   try {
     const files = [];
     // every file shares one canvas: the square that holds the whole design (see ringExportHalf)
@@ -9902,6 +10131,7 @@ async function exportLayersZip(opts) {
     console.error(err);
     if (statusEl) statusEl.textContent = "Layer export failed — see console for details.";
   } finally {
+    exportLiveView = null;
     exportBoxOverride = null;
     exportShowHidden = false;
     blendExpansionOff = false;
@@ -9909,6 +10139,7 @@ async function exportLayersZip(opts) {
     state.layers = originalLayers;
     animTimeOverride = originalOverride;
     render();
+    ensureAnimationRunning();
   }
 }
 
@@ -10209,6 +10440,287 @@ document.getElementById("exportStraightPngBtn").addEventListener("click", () => 
   exportPng("straightCanvas", "ornament-straight.png", width, height);
 });
 document.getElementById("exportLayersBtn").addEventListener("click", exportLayers);
+
+// ============================================================
+// CIRCLE ANIMATION EXPORT — a transparent PNG sequence (zipped) of one seamless loop of the Circle
+// editor, exactly as the live preview draws it (masks, Repeat, Blend, groups, text). Layers spin at
+// plain degrees/second, so a loop is only seamless when every animated layer has made a whole number
+// of turns. Where the exact common loop is too long (random speeds usually are), the export snaps each
+// speed to the nearest whole number of turns in a chosen loop length (see snapSpeedToLoop) — for the
+// export only, the project's real speeds are never touched.
+// ============================================================
+const circleAnim = { size: 1080, fps: 30, loopOverride: null, armedKey: null };
+const CIRCLE_ANIM_AUTO_MIN = 4;
+const CIRCLE_ANIM_AUTO_MAX = 30;
+const CIRCLE_ANIM_LOOP_MIN = 1;
+const CIRCLE_ANIM_LOOP_MAX = 120;
+const CIRCLE_ANIM_WARN_MB = 1500;
+let circleAnimRunning = false;
+
+function gcdInt(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+function fmtAnimNum(x) {
+  return String(Math.round(x * 100) / 100);
+}
+
+// Every distinct export speed that shapes the picture, with the layers that have it. Uses the list the
+// preview really draws (Blend in-betweens and Repeat copies included: their speeds are their own, or follow
+// their source's switch, see exportBaseSpeed), and leaves out speed 0, layers switched off and anything hidden.
+function circleAnimSpeeds() {
+  const byKey = new Map();
+  for (const l of blendRenderLayers(state).list) {
+    const s = exportBaseSpeed(l);
+    if (!s || !Number.isFinite(s) || layerIsHidden(state, l)) continue;
+    let e = byKey.get(s);
+    if (!e) byKey.set(s, (e = { speed: s, names: new Set() }));
+    e.names.add(layerDisplayName(l)); // Repeat copies share their source's name, so they list once
+  }
+  return [...byKey.values()].map((e) => ({ speed: e.speed, names: [...e.names] }));
+}
+
+// One row per project layer that is animated and shown (the switchable ones), in stacking order.
+function circleAnimRows() {
+  for (const id of [...circleAnimOff]) if (!state.layers.some((l) => l.id === id)) circleAnimOff.delete(id); // deleted layers drop out
+  return state.layers
+    .filter((l) => Number.isFinite(l.animSpeed) && l.animSpeed && !layerIsHidden(state, l))
+    .map((l) => ({ id: l.id, name: layerDisplayName(l), speed: l.animSpeed, on: !circleAnimOff.has(l.id) }));
+}
+
+// The loop to export. exactT = smallest time at which every speed has made whole turns: with v = |speed|
+// in 1/10000 deg/s and g = gcd of all v, that is 360*10000/g seconds. Used as is when <= 30 s; otherwise
+// (or when the user types a length) the best whole-turn snap is searched, in 0.5 s steps from 4 to 30 s,
+// minimising the largest relative speed change (only lengths that hold a whole number of frames).
+function planCircleAnim() {
+  const entries = circleAnimSpeeds();
+  const rows = circleAnimRows();
+  if (!entries.length) return { nothing: true, rows };
+  const g = entries.reduce((a, e) => gcdInt(a, Math.max(1, Math.round(Math.abs(e.speed) * 1e4))), 0);
+  const exactT = 3.6e6 / g;
+  const worst = (L) => entries.reduce((m, e) => Math.max(m, Math.abs(snapSpeedToLoop(e.speed, L) - e.speed) / Math.abs(e.speed)), 0);
+  let autoL;
+  if (exactT <= CIRCLE_ANIM_AUTO_MAX) {
+    autoL = exactT;
+    if (autoL < 1) autoL = exactT * Math.ceil(1 / exactT - 1e-9); // very fast spins: repeat the short loop until it is at least 1 s
+  } else {
+    let best = Infinity;
+    for (let L = CIRCLE_ANIM_AUTO_MIN; L <= CIRCLE_ANIM_AUTO_MAX + 1e-9; L += 0.5) {
+      const fr = L * circleAnim.fps;
+      if (Math.abs(fr - Math.round(fr)) > 1e-9) continue;
+      const c = worst(L);
+      if (c < best - 1e-12) {
+        best = c;
+        autoL = L;
+      }
+    }
+    if (autoL == null) autoL = CIRCLE_ANIM_AUTO_MAX;
+  }
+  const manual = circleAnim.loopOverride != null;
+  const L = manual ? Math.min(CIRCLE_ANIM_LOOP_MAX, Math.max(CIRCLE_ANIM_LOOP_MIN, circleAnim.loopOverride)) : autoL;
+  const maxChangePct = worst(L) * 100;
+  const frames = Math.max(2, Math.round(L * circleAnim.fps));
+  return {
+    entries: entries.map((e) => ({ ...e, to: snapSpeedToLoop(e.speed, L) })),
+    rows: rows.map((r) => ({ ...r, to: r.on ? snapSpeedToLoop(r.speed, L) : 0 })),
+    exactT, autoL, L, manual, frames,
+    maxChangePct,
+    exact: maxChangePct < 1e-4,
+  };
+}
+
+// Frames are held in memory until the ZIP is built, so the estimate's upper end is what the guard checks.
+// Measured: a 7-layer design at 1080 px came to 0.41 MB per megapixel per frame (full-ring art on a transparent
+// square, much bigger than the Straight tile the shared estimator was fitted on), so Circle has its own rough range.
+function circleAnimEstimate(plan) {
+  const megapixels = (circleAnim.size * circleAnim.size) / 1e6;
+  return { lowMB: 0.2 * megapixels * plan.frames, highMB: 0.7 * megapixels * plan.frames };
+}
+
+let circleAnimRowsSig = "";
+
+// The per-layer list: a bullet, the name, old -> new speed, and a switch "animate in export".
+function renderCircleAnimRows(rows) {
+  const box = document.getElementById("caDetail");
+  const fmt = (r) => {
+    if (!r.on) return `${fmtAnimNum(r.speed)} °/s, still`;
+    const pct = ((r.to - r.speed) / r.speed) * 100;
+    if (Math.abs(pct) < 0.05) return `${fmtAnimNum(r.speed)} °/s`;
+    return `${fmtAnimNum(r.speed)} → ${fmtAnimNum(r.to)} °/s (${pct > 0 ? "+" : "−"}${Math.abs(pct) >= 1000 ? Math.round(Math.abs(pct)) : fmtAnimNum(Math.abs(pct))} %)`;
+  };
+  const sig = JSON.stringify(rows.map((r) => [r.id, r.name, r.on, fmt(r)]));
+  if (sig === circleAnimRowsSig) return;
+  circleAnimRowsSig = sig;
+  box.textContent = "";
+  for (const r of rows) {
+    const row = document.createElement("label");
+    row.className = "ca-row" + (r.on ? "" : " off");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = r.on;
+    cb.dataset.layerId = String(r.id);
+    cb.title = "Animate this layer in the export. Off: it stays still in the exported clip (the project keeps its speed).";
+    const bullet = document.createElement("span");
+    bullet.className = "ca-bullet";
+    bullet.textContent = "•";
+    const name = document.createElement("span");
+    name.className = "ca-name";
+    name.textContent = r.name;
+    const val = document.createElement("span");
+    val.className = "ca-val";
+    val.textContent = fmt(r);
+    row.title = `${r.name}: ${fmt(r)}`;
+    row.append(bullet, name, val, cb);
+    box.appendChild(row);
+  }
+}
+
+function updateCircleAnimPanel() {
+  const btn = document.getElementById("caExportBtn");
+  if (!btn || circleAnimRunning) return;
+  const info = document.getElementById("caInfo");
+  const est = document.getElementById("caEstimate");
+  const loopEl = document.getElementById("caLoop");
+  const plan = planCircleAnim();
+  btn.disabled = !!plan.nothing;
+  renderCircleAnimRows(plan.rows);
+  info.title = "";
+  if (plan.nothing) {
+    info.textContent = plan.rows.length ? "Every animated layer is switched off." : "Nothing is animated.";
+    est.textContent = "";
+    return;
+  }
+  if (document.activeElement !== loopEl) loopEl.value = fmtAnimNum(plan.L);
+  document.getElementById("caLoopAuto").classList.toggle("active", !plan.manual);
+  if (plan.exact) {
+    info.textContent = `Loop: exact, ${fmtAnimNum(plan.L)} s`;
+  } else {
+    const pct = plan.maxChangePct >= 1000 ? ">1000" : plan.maxChangePct < 0.1 ? plan.maxChangePct.toFixed(3) : fmtAnimNum(plan.maxChangePct);
+    info.textContent = `Loop: ${fmtAnimNum(plan.L)} s${plan.manual ? " (set by hand)" : ""} — speeds adjusted for a seamless loop: max change ${pct} %`;
+    if (plan.exactT > CIRCLE_ANIM_AUTO_MAX) info.title = `(exact common loop would be ${fmtAnimNum(plan.exactT)} s)`;
+  }
+  const { lowMB, highMB } = circleAnimEstimate(plan);
+  est.textContent = `${plan.frames} frames · ≈ ${formatMB(lowMB)}–${formatMB(highMB)} (estimated)`;
+}
+
+// The export square must hold the design at every moment of the loop, not just the instant of the
+// click: a rotating, off-centre shape reaches a different distance from the centre as it turns. So
+// the extent is measured at 24 instants across the loop (with the loop's own speeds) and the largest
+// wins, plus 1.5 % margin when it exceeds the default 4096 box (between two samples it can reach a bit further).
+function measureCircleAnimHalf(L, frames) {
+  const svg = document.getElementById("canvas");
+  const samples = Math.min(frames, 24);
+  let half = CANVAS_SIZE / 2;
+  for (let j = 0; j < samples; j++) {
+    animTimeOverride = (j / samples) * L;
+    render();
+    half = Math.max(half, ringExportHalf(svg));
+  }
+  return half > CANVAS_SIZE / 2 ? Math.ceil(half * 1.015) : half;
+}
+
+function startCircleAnimExport() {
+  const status = document.getElementById("caStatus");
+  const plan = planCircleAnim();
+  if (plan.nothing) {
+    status.textContent = "Nothing is animated.";
+    return;
+  }
+  const { highMB } = circleAnimEstimate(plan);
+  const key = `${circleAnim.size}|${circleAnim.fps}|${plan.L}|${plan.frames}|${state.layers.length}`;
+  if (highMB > CIRCLE_ANIM_WARN_MB && circleAnim.armedKey !== key) {
+    circleAnim.armedKey = key;
+    status.textContent = `Large export: up to ≈ ${formatMB(highMB)} is held in memory while it renders. Click PNG Sequence again to start.`;
+    return;
+  }
+  circleAnim.armedKey = null;
+  circleAnimRunning = true;
+  const { L, frames } = plan;
+  exportPngSequence({
+    getSvgString: () => getExportSvgString("canvas"),
+    width: circleAnim.size,
+    height: circleAnim.size,
+    loopDuration: L,
+    fps: circleAnim.fps,
+    renderFn: render,
+    filenamePrefix: "ornament-circle",
+    statusElId: "caStatus",
+    buttonId: "caExportBtn",
+    prepare: () => {
+      settleDraft();
+      flushTextRasters();
+      exportSpeedL = L;
+      brushHiRes = true; // art brush bitmaps at export resolution, like the still PNG
+      exportBoxOverride = measureCircleAnimHalf(L, frames);
+    },
+    cleanup: () => {
+      exportSpeedL = null;
+      exportBoxOverride = null;
+      brushHiRes = false;
+    },
+  }).finally(() => {
+    circleAnimRunning = false;
+    updateCircleAnimPanel();
+  });
+}
+
+(function initCircleAnimPanel() {
+  const btn = document.getElementById("caExportBtn");
+  if (!btn) return;
+  const sizeEl = document.getElementById("caSize");
+  const fpsEl = document.getElementById("caFps");
+  const loopEl = document.getElementById("caLoop");
+  sizeEl.value = String(circleAnim.size);
+  fpsEl.value = String(circleAnim.fps);
+  const changed = () => {
+    circleAnim.armedKey = null;
+    document.getElementById("caStatus").textContent = "";
+    updateCircleAnimPanel();
+  };
+  sizeEl.addEventListener("change", () => {
+    circleAnim.size = Number(sizeEl.value);
+    changed();
+  });
+  fpsEl.addEventListener("change", () => {
+    circleAnim.fps = Number(fpsEl.value);
+    changed();
+  });
+  loopEl.addEventListener("change", () => {
+    const v = Number(String(loopEl.value).replace(",", "."));
+    circleAnim.loopOverride = Number.isFinite(v) && v > 0 ? v : null;
+    loopEl.blur();
+    changed();
+  });
+  loopEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") loopEl.blur();
+  });
+  document.getElementById("caLoopAuto").addEventListener("click", () => {
+    circleAnim.loopOverride = null;
+    changed();
+  });
+  document.getElementById("caDetail").addEventListener("change", (e) => {
+    const cb = e.target.closest("input[type=checkbox]");
+    if (!cb) return;
+    const id = Number(cb.dataset.layerId);
+    if (cb.checked) circleAnimOff.delete(id);
+    else circleAnimOff.add(id);
+    changed();
+  });
+  btn.addEventListener("click", () => {
+    if (circleAnimRunning) {
+      if (pngSequenceCancel) pngSequenceCancel();
+      return;
+    }
+    startCircleAnimExport();
+  });
+  // Speeds change from many places (sliders, randomize, undo, blend/repeat edits, project load): a light
+  // poll keeps the loop readout current without wiring every one of them. Only while the panel is on screen.
+  setInterval(() => {
+    if (!circleAnimRunning && !document.hidden && btn.offsetParent !== null) updateCircleAnimPanel();
+  }, 600);
+  updateCircleAnimPanel();
+})();
 
 // "Show Straight preview" toggle (Ring mode). Off: the strip and its gap are gone and render() skips it entirely.
 // Remembered in this browser (localStorage, best effort), not in projects.
@@ -11913,10 +12425,10 @@ document.getElementById("smExportPngBtn").addEventListener("click", async () => 
 
 const PROJECT_FORMAT_VERSION = 2; // v2: single-mode save (see buildProjectData); v1 saved both modes together
 
-// The design that loads on a fresh page load, so the app never opens on a blank
-// canvas — embedded directly (rather than fetched from a separate file) so it still
-// works when index.html is opened straight from disk (file://), with no server.
-const DEFAULT_PROJECT = {
+// The previous default design, kept as a frozen fixture for the regression check (see regressionHashes():
+// its Circle and Straight exports must hash to b4a903ab7573 / 4acee3588bf0). Never edit this data.
+// Embedded directly (rather than fetched) so everything still works from file:// with no server.
+const REGRESSION_PROJECT = {
   "formatVersion": 1,
   "circle": {
     "layers": [
@@ -12147,6 +12659,74 @@ const DEFAULT_PROJECT = {
       "tileWidth":  2000,
       "loopDuration":  30,
       "fps":  24
+  }
+};
+
+// The image of the default showcase: the same mountain motif the frozen fixture above carries (shared, not copied).
+const DEFAULT_MOUNTAIN_PNG = REGRESSION_PROJECT.circle.layers[1].imageDataUrl;
+
+// The design that loads on a fresh page load: a calm, static medallion (no animation, no background plate) in one light
+// ink with a gold accent, built so the layer list teaches the features. Circle: Ring (borders), Line (ticks), Asset
+// (mountains bent along the ring), Text (along the ring), Shape (beads), Straight line (rays) with a Mask that cuts a
+// clean gap, a Repeat rosette and a Blend between two rings. Straight: rails (Guide), Asset, Line, Shape in one group.
+// Not shown: texture mask, art brush, fills. The exact old default lives on as REGRESSION_PROJECT.
+const DEFAULT_PROJECT = {
+  "formatVersion": 1,
+  "circle": {
+    "layers": [
+      {"id":1,"type":"ring","name":"Outer ring","radius":1900,"visible":true,"strokeWidth":12,"strokeColor":"#e0e0e0","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":4},
+      {"id":2,"type":"ring","name":"Fine outer line","radius":1836,"visible":true,"strokeWidth":5,"strokeColor":"#e0e0e0","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":4},
+      {"id":3,"type":"motif","name":"Mountains","radius":1722,"visible":true,"imageDataUrl":DEFAULT_MOUNTAIN_PNG,"imageName":"mountain 1.png","naturalWidth":700,"naturalHeight":700,"size":330,"count":36,"startAngle":0,"followRing":true,"rotation":0,"bend":100,"flip":false,"flipHorizontal":false,"alternateFlip":true,"animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":4},
+      {"id":4,"type":"ring","name":"Band border","radius":1610,"visible":true,"strokeWidth":12,"strokeColor":"#e0e0e0","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":4},
+      {"id":5,"type":"line","name":"Ticks","radius":1540,"visible":true,"count":144,"startAngle":0,"followRing":true,"rotation":0,"strokeWidth":5,"strokeColor":"#e0e0e0","length":44,"animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":5},
+      {"id":6,"type":"ring","name":"Ticks border","radius":1470,"visible":true,"strokeWidth":5,"strokeColor":"#e0e0e0","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":5},
+      {"id":7,"type":"text","name":"Text","radius":1190,"visible":true,"text":"ORNAMENT ATELIER","fontId":"bundled-cinzeldecorative","textColor":"#e0e0e0","letterSpacing":40,"textAlign":"center","textLayout":2,"leading":120,"kerning":"auto","scaleX":100,"scaleY":100,"baselineShift":0,"charRotation":0,"allCaps":false,"smallCaps":false,"underline":false,"strike":false,"textDirection":"around","textRead":"outward","wordRotation":0,"size":130,"count":1,"fitArc":false,"startAngle":0,"followRing":true,"rotation":0,"bend":0,"flip":false,"flipHorizontal":false,"alternateFlip":false,"animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":6},
+      {"id":8,"type":"ring","name":"Text border","radius":1000,"visible":true,"strokeWidth":12,"strokeColor":"#e0e0e0","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":6},
+      {"id":9,"type":"shape","name":"Beads","radius":1000,"visible":true,"shapeKind":"circle","size":44,"sizeY":44,"lockRatio":true,"fillColor":"#e0e0e0","fillOpacity":0,"strokeWidth":6,"strokeColor":"#c9a45c","count":12,"startAngle":15,"followRing":true,"rotation":0,"bend":0,"flip":false,"flipHorizontal":false,"alternateFlip":false,"flipOffset":0,"animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":6},
+      {"id":15,"type":"shape","name":"Bottom diamond","radius":1190,"visible":true,"shapeKind":"square","size":50,"sizeY":50,"lockRatio":true,"fillColor":"#c9a45c","fillOpacity":0,"strokeWidth":6,"strokeColor":"#c9a45c","count":1,"startAngle":180,"followRing":true,"rotation":45,"bend":0,"flip":false,"flipHorizontal":false,"alternateFlip":false,"flipOffset":0,"animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":6},
+      {"id":16,"type":"shape","name":"Side dots","radius":1190,"visible":true,"shapeKind":"circle","size":32,"sizeY":32,"lockRatio":true,"fillColor":"#c9a45c","fillOpacity":100,"strokeWidth":0,"strokeColor":"#c9a45c","count":2,"startAngle":90,"followRing":true,"rotation":0,"bend":0,"flip":false,"flipHorizontal":false,"alternateFlip":false,"flipOffset":0,"animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":6},
+      {"id":10,"type":"straight","name":"Rays","visible":true,"angle":0,"length":540,"offset":690,"strokeWidth":6,"strokeColor":"#e0e0e0","lineStyle":"solid","dashLength":70,"dashGap":40,"count":24,"groupId":1,"animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10},
+      {"id":11,"type":"ring","name":"Ray mask","radius":690,"visible":true,"strokeWidth":44,"strokeColor":"#e0e0e0","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"mask":true,"groupId":1},
+      {"id":12,"type":"ring","name":"Petal","radius":170,"visible":true,"strokeWidth":8,"strokeColor":"#c9a45c","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":-170,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":2},
+      {"id":13,"type":"ring","name":"Blend start","radius":22,"visible":true,"strokeWidth":8,"strokeColor":"#e0e0e0","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":3},
+      {"id":14,"type":"ring","name":"Blend end","radius":104,"visible":true,"strokeWidth":6,"strokeColor":"#c9a45c","fillOn":false,"fillColor":"#e0e0e0","animSpeed":0,"originX":0,"originY":0,"mirror":"none","arcStart":0,"arcSweep":360,"gapCount":0,"gapSize":10,"groupId":3}
+    ],
+    "groups": [
+      {"id":1,"name":"Rays and cut","visible":true,"parentId":7,"originX":0,"originY":0},
+      {"id":2,"name":"Rosette","visible":true,"parentId":7,"originX":0,"originY":0,"repeat":{"pivotX":0,"pivotY":0,"copies":12,"totalAngle":360,"startAngle":0,"rotateCopies":true,"pivotScale":100}},
+      {"id":3,"name":"Blend","visible":true,"parentId":7,"originX":0,"originY":0,"blend":{"startId":13,"endId":14,"steps":3,"easing":"linear","path":"straight","pivotX":0,"pivotY":0,"totalAngle":170,"rotateCopies":true,"closeLoop":false}},
+      {"id":4,"name":"Outer border","visible":true,"parentId":null,"originX":0,"originY":0},
+      {"id":5,"name":"Dial","visible":true,"parentId":null,"originX":0,"originY":0},
+      {"id":6,"name":"Lettering","visible":true,"parentId":null,"originX":0,"originY":0},
+      {"id":7,"name":"Centre","visible":true,"parentId":null,"originX":0,"originY":0}
+    ],
+    "activeLayerId": 7,
+    "roughness": 20
+  },
+  "straight": {
+    "layers": [
+      {"id":1,"type":"guide","name":"Upper rail","position":-170,"visible":true,"strokeWidth":10,"strokeColor":"#e0e0e0","groupId":4},
+      {"id":2,"type":"guide","name":"Upper fine line","position":-206,"visible":true,"strokeWidth":5,"strokeColor":"#e0e0e0","groupId":4},
+      {"id":3,"type":"motif","name":"Mountains","position":0,"visible":true,"imageDataUrl":DEFAULT_MOUNTAIN_PNG,"imageName":"mountain 1.png","naturalWidth":700,"naturalHeight":700,"size":290,"count":8,"startOffset":0,"rotation":0,"flip":false,"flipHorizontal":false,"alternateFlip":true,"animSpeed":0,"groupId":1},
+      {"id":4,"type":"guide","name":"Lower rail","position":170,"visible":true,"strokeWidth":10,"strokeColor":"#e0e0e0","groupId":5},
+      {"id":5,"type":"guide","name":"Lower fine line","position":206,"visible":true,"strokeWidth":5,"strokeColor":"#e0e0e0","groupId":5},
+      {"id":6,"type":"line","name":"Ticks above","position":-262,"visible":true,"count":80,"startOffset":0,"rotation":0,"strokeWidth":5,"strokeColor":"#e0e0e0","length":30,"animSpeed":0,"groupId":2},
+      {"id":7,"type":"line","name":"Ticks below","position":262,"visible":true,"count":80,"startOffset":0,"rotation":0,"strokeWidth":5,"strokeColor":"#e0e0e0","length":30,"animSpeed":0,"groupId":2},
+      {"id":8,"type":"shape","name":"Beads above","position":-322,"visible":true,"shapeKind":"circle","size":34,"sizeY":34,"lockRatio":true,"fillColor":"#e0e0e0","fillOpacity":0,"strokeWidth":6,"strokeColor":"#c9a45c","count":16,"startOffset":0,"rotation":0,"animSpeed":0,"flip":false,"flipHorizontal":false,"alternateFlip":false,"flipOffset":0,"groupId":3},
+      {"id":9,"type":"shape","name":"Beads below","position":322,"visible":true,"shapeKind":"circle","size":34,"sizeY":34,"lockRatio":true,"fillColor":"#e0e0e0","fillOpacity":0,"strokeWidth":6,"strokeColor":"#c9a45c","count":16,"startOffset":62.5,"rotation":0,"animSpeed":0,"flip":false,"flipHorizontal":false,"alternateFlip":false,"flipOffset":0,"groupId":3}
+    ],
+    "groups": [
+      {"id":1,"name":"Frieze","visible":true,"parentId":null,"originX":1000,"originY":0},
+      {"id":4,"name":"Upper rails","visible":true,"parentId":1,"originX":1000,"originY":0},
+      {"id":5,"name":"Lower rails","visible":true,"parentId":1,"originX":1000,"originY":0},
+      {"id":2,"name":"Ticks","visible":true,"parentId":null,"originX":1000,"originY":0},
+      {"id":3,"name":"Beads","visible":true,"parentId":null,"originX":1000,"originY":0}
+    ],
+    "activeLayerId": 3,
+    "tileWidth": 2000,
+    "roughness": 20,
+    "loopDuration": 12,
+    "fps": 24
   }
 };
 
@@ -12423,6 +13003,69 @@ function applyDefaultProject(data) {
   smRefreshMaskControls();
   smRender();
   ensureAnimationRunning();
+}
+
+// --- Regression check (console) ---
+// regressionHashes() / showcaseHashes(): sha-256 (first 12 hex) of the Circle and Straight SVG exports of the frozen
+// REGRESSION_PROJECT (the old default) or of the current DEFAULT_PROJECT, drawn at animation time 0. The editor state is
+// saved first and put back exactly afterwards (same layer objects, selection, undo history, ids), so nothing visible
+// or undoable is left behind. Expected: regressionHashes() -> { circle: "b4a903ab7573", straight: "4acee3588bf0" }.
+async function designHashes(project) {
+  const keep = {
+    state: { ...state },
+    sm: { ...smState },
+    hist: [historyStack.slice(), redoStack.slice(), smHistoryStack.slice(), smRedoStack.slice()],
+    ids: [nextLayerId, smNextLayerId, nextGroupId],
+  };
+  const sha = async (text) => {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+  };
+  try {
+    applyDefaultProject(project);
+    // wait for the asset bitmaps and the fonts, then draw once more so the export sees them
+    for (let i = 0; i < 100; i++) {
+      render();
+      smRender();
+      const imagesReady = [...state.layers, ...smState.layers].every((l) => l.type !== "motif" || !l.imageDataUrl || l.imageEl);
+      const fontsReady = ![...fontRegistry.values()].some((f) => f.status === "loading");
+      if (imagesReady && fontsReady && i > 1) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const circle = await sha(withFrozenAnimation(() => getExportSvgString("canvas"), render));
+    const straight = await sha(withFrozenAnimation(() => smBuildExportSvgString(), smRender));
+    return { circle, straight };
+  } finally {
+    for (const k of Object.keys(state)) delete state[k];
+    Object.assign(state, keep.state);
+    for (const k of Object.keys(smState)) delete smState[k];
+    Object.assign(smState, keep.sm);
+    historyStack.splice(0, historyStack.length, ...keep.hist[0]);
+    redoStack.splice(0, redoStack.length, ...keep.hist[1]);
+    smHistoryStack.splice(0, smHistoryStack.length, ...keep.hist[2]);
+    smRedoStack.splice(0, smRedoStack.length, ...keep.hist[3]);
+    [nextLayerId, smNextLayerId, nextGroupId] = keep.ids;
+    refreshBrushControls();
+    setFieldValue("roughness", state.roughness);
+    smSetFieldValue("smTileWidth", smState.tileWidth);
+    smSetFieldValue("smLoopDuration", smState.loopDuration);
+    smSetFieldValue("smFps", smState.fps);
+    smSetFieldValue("smRoughness", smState.roughness);
+    renderLayerList();
+    refreshControls();
+    refreshMaskControls();
+    render();
+    smRenderLayerList();
+    smRefreshControls();
+    smRefreshMaskControls();
+    smRender();
+  }
+}
+function regressionHashes() {
+  return designHashes(REGRESSION_PROJECT);
+}
+function showcaseHashes() {
+  return designHashes(DEFAULT_PROJECT);
 }
 
 // User-facing Open Project — loads only the one mode the file represents (see
@@ -12948,6 +13591,9 @@ document.addEventListener("paste", (e) => {
 // --- Init ---
 
 applyDefaultProject(DEFAULT_PROJECT);
+// the first state is the showcase itself: undo starts with nothing to undo
+historyStack.length = 0;
+smHistoryStack.length = 0;
 updateAllAnimSizeEstimates();
 resetPreviewView();
 
@@ -13075,6 +13721,7 @@ resetPreviewView();
   const arm = (e) => {
     const el = e.target.closest && e.target.closest("[data-tip]");
     if (!el || el === current) return;
+    if (e.type === "mouseover" && window.OAHelp && window.OAHelp.covers(el)) return; // its help card replaces this bubble
     hide();
     timer = setTimeout(() => show(el), 150);
   };
@@ -13089,6 +13736,312 @@ resetPreviewView();
   document.addEventListener("focusout", hide);
   document.addEventListener("pointerdown", hide);
   document.addEventListener("scroll", hide, true);
+})();
+
+// --- Help cards (texts in help-texts.js) ---
+// Resting the pointer on a control that has an entry shows a progress ring next to it; after HELP_WAIT ms the card opens.
+// Once a card has been shown, the next control's card opens at once for HELP_WARM ms after the pointer leaves one. The card
+// closes on leave (after a short grace), press, scroll, wheel, Escape and while a gesture or drag runs. A touch long press
+// opens it; the next tap closes it. The toggle "Help on hover" (remembered in localStorage) switches the whole thing off, and
+// then the native titles of the covered controls are back. A control's data-tip bubble is replaced as well while it is on.
+(function initHelpCards() {
+  if (typeof HELP_TEXTS === "undefined") return;
+  const KEY = "ornamentAtelier.helpOnHover";
+  const HELP_WAIT = 1000, HELP_WARM = 1500, HELP_GRACE = 120, HELP_LONG = 600;
+  const ALIAS = typeof HELP_ALIASES === "undefined" ? {} : HELP_ALIASES;
+  let on = true;
+  try { if (localStorage.getItem(KEY) === "0") on = false; } catch (_) { /* storage blocked */ }
+
+  const ring = document.createElement("div");
+  ring.id = "helpRing";
+  ring.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle class="ring-bg" cx="10" cy="10" r="7"/><circle class="ring-fg" cx="10" cy="10" r="7"/><circle class="ring-dot" cx="10" cy="10" r="3.2" style="transform:rotate(90deg);transform-origin:10px 10px"/></svg>';
+  ring.style.setProperty("--help-wait", HELP_WAIT + "ms");
+  const card = document.createElement("div");
+  card.id = "helpCard";
+  card.setAttribute("role", "tooltip");
+  document.body.append(ring, card);
+
+  const entryKey = (id) => {
+    if (!id) return null;
+    let k = HELP_TEXTS[id] ? id : ALIAS[id];
+    if (!k && id.endsWith("Num")) {
+      const b = id.slice(0, -3);
+      k = HELP_TEXTS[b] ? b : ALIAS[b];
+    }
+    return k && HELP_TEXTS[k] ? k : null;
+  };
+  // The help host for an element: the nearest ancestor (or itself) that has an entry, by data-help, by id, or, for a
+  // field or toggle, by the id of a control inside it. An element with its own data-tip (a reset button) is left alone.
+  function resolve(t) {
+    for (let n = t; n && n !== document.body && n.nodeType === 1; n = n.parentElement) {
+      const dh = n.dataset && n.dataset.help;
+      if (dh && HELP_TEXTS[dh]) return { key: dh, host: n };
+      let k = entryKey(n.id);
+      if (k) return { key: k, host: n };
+      if (n.dataset && n.dataset.tip !== undefined) return null;
+      const c = n.classList;
+      if (c && (c.contains("sf") || c.contains("sf-toggle"))) {
+        for (const el of n.querySelectorAll("[id]")) {
+          k = entryKey(el.id);
+          if (k) return { key: k, host: n };
+        }
+      }
+      if (c && (c.contains("panel") || c.contains("sidebar") || c.contains("layers-sidebar"))) return null;
+    }
+    return null;
+  }
+
+  // Native titles: moved into data-help-title while help is on, put back when it is off.
+  // A control named only by a glyph or an icon (TT, T, U, S, an arrow...) would lose its accessible name with its title, so
+  // it gets an aria-label (the help entry's name, else the old title) while help is on; restoreAll takes it away again.
+  function keepAccessibleName(el, title) {
+    const hit = resolve(el);
+    const label = (hit && HELP_TEXTS[hit.key] && HELP_TEXTS[hit.key].name) || title;
+    if (!label) return;
+    const own = el.matches("button, input, select, textarea, [role=button], [role=switch], [role=checkbox], [tabindex]");
+    const controls = own ? [el] : [...el.querySelectorAll("input, button, select, textarea")];
+    if (controls.length !== 1) return;
+    const c = controls[0];
+    if (c.hasAttribute("aria-label") || c.hasAttribute("aria-labelledby")) return;
+    if ((el.textContent || "").replace(/\s/g, "").length > 3) return; // real words on it already name it
+    if (c.labels && [...c.labels].some((l) => l !== el && (l.textContent || "").replace(/\s/g, "").length > 3)) return;
+    c.setAttribute("aria-label", label);
+    c.dataset.helpAria = "1";
+  }
+  const strip = (el) => {
+    if (el.hasAttribute("title")) {
+      el.dataset.helpTitle = el.getAttribute("title");
+      keepAccessibleName(el, el.dataset.helpTitle);
+      el.removeAttribute("title");
+    }
+  };
+  function stripAll() {
+    document.querySelectorAll("[title]").forEach((el) => { if (resolve(el)) strip(el); });
+  }
+  function restoreAll() {
+    document.querySelectorAll("[data-help-aria]").forEach((el) => {
+      el.removeAttribute("aria-label");
+      delete el.dataset.helpAria;
+    });
+    document.querySelectorAll("[data-help-title]").forEach((el) => {
+      el.setAttribute("title", el.dataset.helpTitle);
+      delete el.dataset.helpTitle;
+    });
+  }
+
+  let host = null;        // the help host the pointer is on (ring running or card shown for it)
+  let shown = null;       // host whose card is visible
+  let waitTimer = null, graceTimer = null, longTimer = null;
+  let warmUntil = 0;
+  let quiet = null;       // host that was dismissed by a press: no new ring until the pointer leaves it
+  let touchStamp = -1e9, longFired = false, touchStart = null;
+  let mx = 0, my = 0;
+
+  const gesture = () => (typeof pointerIsDown !== "undefined" && pointerIsDown) || (typeof drafting !== "undefined" && drafting);
+
+  function hideRing() {
+    clearTimeout(waitTimer);
+    waitTimer = null;
+    ring.classList.remove("show", "run");
+  }
+  function hideCard() {
+    clearTimeout(graceTimer);
+    graceTimer = null;
+    if (shown) warmUntil = performance.now() + HELP_WARM;
+    shown = null;
+    card.classList.remove("show");
+  }
+  function hideAll() {
+    hideRing();
+    hideCard();
+    host = null;
+  }
+
+  function fillCard(key, h) {
+    const e = HELP_TEXTS[key];
+    card.textContent = "";
+    const name = document.createElement("b");
+    name.className = "help-name";
+    name.textContent = e.name || "";
+    const text = document.createElement("p");
+    text.className = "help-text";
+    text.textContent = e.text || h.dataset.helpTitle || "";
+    card.append(name, text);
+    if (e.shortcut) {
+      const keys = document.createElement("div");
+      keys.className = "help-keys";
+      keys.append("Shortcut: ");
+      e.shortcut.split("+").forEach((k, i) => {
+        if (i) keys.append(" + ");
+        const kb = document.createElement("kbd");
+        kb.textContent = k;
+        keys.append(kb);
+      });
+      card.append(keys);
+    }
+    // A button that is disabled right now says why (the app keeps the reason in its data-tip).
+    const tip = h.dataset.tip;
+    const off = h.disabled || h.querySelector("button:disabled");
+    if (tip && off) {
+      const now = document.createElement("p");
+      now.className = "help-now";
+      now.textContent = tip;
+      card.append(now);
+    }
+  }
+  function placeCard(h) {
+    card.style.left = "0px";
+    card.style.top = "0px";
+    const r = h.getBoundingClientRect();
+    const w = card.offsetWidth, ht = card.offsetHeight;
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    let left = r.left + r.width / 2 - w / 2;
+    left = Math.max(4, Math.min(vw - w - 4, left));
+    let top = r.bottom + 8;
+    if (top + ht > vh - 4) top = r.top - ht - 8;
+    top = Math.max(4, Math.min(vh - ht - 4, top));
+    card.style.left = left + "px";
+    card.style.top = top + "px";
+  }
+  function showCard(key, h) {
+    hideRing();
+    clearTimeout(graceTimer);
+    graceTimer = null;
+    fillCard(key, h);
+    placeCard(h);
+    shown = h;
+    host = h;
+    card.classList.add("show");
+  }
+
+  function startRing(key, h) {
+    hideRing();
+    ring.style.left = mx + 14 + "px";
+    ring.style.top = my + 16 + "px";
+    ring.classList.add("show");
+    void ring.getBoundingClientRect();
+    ring.classList.add("run");
+    waitTimer = setTimeout(() => {
+      waitTimer = null;
+      if (!on || host !== h || !document.contains(h) || gesture()) { hideRing(); return; }
+      showCard(key, h);
+    }, HELP_WAIT);
+  }
+
+  function enter(e) {
+    if (!on) return;
+    if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+    if (performance.now() - touchStamp < 1000) return;
+    const t = e.target;
+    if (!t || t.nodeType !== 1) return;
+    mx = e.clientX;
+    my = e.clientY;
+    const r = resolve(t);
+    if (!r) {
+      if (host) leave();
+      return;
+    }
+    // the native title of what is under the pointer must not pop up (titles added later by the app, for instance)
+    for (let n = t; n && n !== r.host.parentElement; n = n.parentElement) strip(n);
+    if (r.host === host) return;
+    clearTimeout(graceTimer);
+    graceTimer = null;
+    if (quiet !== r.host) quiet = null;
+    if (e.buttons || gesture()) { hideAll(); return; }
+    hideRing();
+    host = r.host;
+    if (quiet === host) return;
+    if (shown || performance.now() < warmUntil) showCard(r.key, host);
+    else startRing(r.key, host);
+  }
+  function leave() {
+    hideRing();
+    host = null;
+    quiet = null;
+    if (shown) {
+      clearTimeout(graceTimer);
+      graceTimer = setTimeout(hideCard, HELP_GRACE);
+    }
+  }
+
+  document.addEventListener("mouseover", enter);
+  document.addEventListener("mousemove", (e) => {
+    mx = e.clientX;
+    my = e.clientY;
+    if (ring.classList.contains("show")) {
+      ring.style.left = mx + 14 + "px";
+      ring.style.top = my + 16 + "px";
+    }
+  }, true);
+  document.addEventListener("mouseout", (e) => {
+    if (!e.relatedTarget) leave();
+  });
+  window.addEventListener("blur", hideAll);
+
+  // press, scroll, wheel, Escape: the card goes (a mouse press also keeps it away until the pointer leaves the control)
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") {
+      touchStamp = performance.now();
+      const had = !!shown;
+      hideAll();
+      longFired = false;
+      clearTimeout(longTimer);
+      if (!on || had) return;
+      const r = resolve(e.target);
+      if (!r) return;
+      touchStart = { x: e.clientX, y: e.clientY };
+      longTimer = setTimeout(() => {
+        longTimer = null;
+        longFired = true;
+        showCard(r.key, r.host);
+      }, HELP_LONG);
+      return;
+    }
+    const was = host;
+    hideAll();
+    quiet = was;
+    host = was;
+  }, true);
+  const cancelLong = () => { clearTimeout(longTimer); longTimer = null; touchStart = null; };
+  window.addEventListener("pointermove", (e) => {
+    if (touchStart && Math.hypot(e.clientX - touchStart.x, e.clientY - touchStart.y) > 10) cancelLong();
+  }, true);
+  window.addEventListener("pointerup", cancelLong, true);
+  window.addEventListener("pointercancel", cancelLong, true);
+  // a long press that opened a card must not also click the control it was held on
+  window.addEventListener("click", (e) => {
+    if (!longFired) return;
+    longFired = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+  window.addEventListener("contextmenu", (e) => {
+    if (on && (longTimer || shown) && performance.now() - touchStamp < 2000) e.preventDefault();
+  }, true);
+  document.addEventListener("scroll", hideAll, true);
+  window.addEventListener("wheel", hideAll, { capture: true, passive: true });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") hideAll(); }, true);
+
+  // the toggle
+  const btn = document.getElementById("helpHoverToggle");
+  const apply = () => {
+    if (btn) btn.setAttribute("aria-pressed", on ? "true" : "false");
+    if (on) stripAll();
+    else {
+      hideAll();
+      restoreAll();
+    }
+  };
+  if (btn) {
+    btn.addEventListener("click", () => {
+      on = !on;
+      try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (_) { /* storage blocked */ }
+      apply();
+    });
+  }
+  apply();
+  // The data-tip bubble (initTips) asks here: a control with a help card does not also get that bubble.
+  window.OAHelp = { covers: (el) => on && !!resolve(el), resolve };
 })();
 
 // Select -> button group. The real <select> stays in the DOM (hidden) as the source of truth;

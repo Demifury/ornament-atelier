@@ -1,8 +1,9 @@
-const CACHE = "ornament-atelier-v1";
+const CACHE = "ornament-atelier-v5";
 const PRECACHE = [
   "./",
   "index.html",
   "app.js",
+  "help-texts.js",
   "style.css",
   "manifest.webmanifest",
   "images/icon-192.png",

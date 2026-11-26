@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0e0f12" />
 <link rel="icon" type="image/png" href="images/icon-192.png" />
 <link rel="apple-touch-icon" href="images/icon-192.png" />
-<link rel="stylesheet" href="style.css?v=94" />
+<link rel="stylesheet" href="style.css?v=97" />
 </head>
 <body>
 <div class="app">
@@ -21,7 +21,7 @@
       <span class="app-banner-text">Ornament Atelier</span>
     </div>
 
-    <div class="mode-switch">
+    <div class="mode-switch" data-help="modeSwitch">
       <button id="modeCircleBtn" class="mode-btn active">Circle</button>
       <button id="modeStraightBtn" class="mode-btn">Straight</button>
     </div>
@@ -79,11 +79,12 @@
 <div class="sf-head"><label for="textLetterSpacingNum"><span class="sf-ico" aria-hidden="true">VA</span>Tracking</label></div>
 <div class="sf-box"><input type="range" id="textLetterSpacing" min="-20" max="100" step="1" /><input type="text" inputmode="decimal" id="textLetterSpacingNum" step="1" class="num-input sf-num" /></div>
 </div>
-<div class="sf sf-wide" title="Around the ring, or Radial: a straight line from the centre of the layer">
+<div class="sf sf-wide" title="Around the ring, Radial (a straight line from the centre of the layer) or Straight (plain text on a baseline at the origin, turned by Word rotation)">
 <div class="sf-head"><label for="textDirection">Direction</label></div>
 <div class="sf-box"><select id="textDirection">
 <option value="around">Around the ring</option>
 <option value="radial">Radial (from the centre)</option>
+<option value="straight">Straight (anywhere, rotatable)</option>
 </select></div>
 </div>
 <div class="sf sf-wide" id="textReadField">
@@ -101,8 +102,12 @@
 <option value="right">Right (ends at it)</option>
 </select></div>
 </div>
+<div class="sf" id="textWordRotationField" title="Turns the whole text block about the layer origin (degrees, clockwise)">
+<div class="sf-head"><label for="textWordRotationNum">Word rotation</label><button type="button" class="reset-btn sf-reset" data-reset-target="textWordRotation" data-tip="Reset to 0" aria-label="Reset to 0"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg></button></div>
+<div class="sf-box"><input type="range" id="textWordRotation" min="0" max="360" step="1" /><input type="text" inputmode="decimal" id="textWordRotationNum" min="0" max="360" step="1" class="num-input sf-num" /></div>
+</div>
 </div></div>
-        <div class="sf-group"><div class="sf-group-label">Character</div>
+        <div class="sf-group"><div class="sf-group-label" data-help="textCharacter">Character</div>
 <div class="sf-grid">
 <div class="sf" title="Leading: distance between lines (% of font size)">
 <div class="sf-head"><label for="textLeadingNum"><span class="sf-ico" aria-hidden="true">&#8597;</span>Leading</label></div>
@@ -402,7 +407,7 @@
 </div></div>
       </section>
       <section class="panel fam-blend" id="blendPanel" style="display:none">
-        <h2>Blend</h2>
+        <h2 data-help="blendBtn">Blend</h2>
         <p class="hint sf-hint">Rings and shapes between the start and end layer, redrawn live as either one changes.</p>
         <div class="sf-grid">
 <div class="sf sf-wide" id="blendStepsField" title="How many in-between layers">
@@ -457,7 +462,7 @@
 </div>
       </section>
       <section class="panel fam-repeat" id="repeatPanel" style="display:none">
-        <h2>Repeat around a point</h2>
+        <h2 data-help="repeatBtn">Repeat around a point</h2>
         <p class="hint sf-hint">Copies of the group turned about the pink pivot, redrawn live as the group changes.</p>
         <p class="hint sf-hint" id="repeatCapHint" hidden>Copy limit reached (5000 generated layers): the remaining copies are not drawn.</p>
         <div class="sf-grid">
@@ -518,6 +523,44 @@
 <button id="exportStraightPngBtn">PNG</button>
 <button id="exportStraightSvgBtn">SVG</button>
 </div>
+      </section>
+
+      <section class="panel fam-export">
+        <h2>Export — Animation</h2>
+        <p class="hint sf-hint">Circle editor: one seamless loop as numbered transparent PNG frames, zipped — for Resolve, Premiere, or After Effects. Looks like the live preview; the same square as the PNG export.</p>
+        <div class="sf-group"><div class="sf-group-label">Output</div>
+<div class="sf-grid">
+<div class="sf" title="Square size in pixels">
+<div class="sf-head"><label for="caSize">Size</label></div>
+<div class="sf-box"><select id="caSize">
+<option value="1080">1080 px</option>
+<option value="1920">1920 px</option>
+<option value="2048">2048 px</option>
+<option value="4096">4096 px</option>
+</select></div>
+</div>
+<div class="sf" title="Frame rate (fps)">
+<div class="sf-head"><label for="caFps">Frame rate</label></div>
+<div class="sf-box"><select id="caFps">
+<option value="24">24 fps</option>
+<option value="25">25 fps</option>
+<option value="30">30 fps</option>
+<option value="50">50 fps</option>
+<option value="60">60 fps</option>
+</select></div>
+</div>
+<div class="sf sf-wide" title="Loop length in seconds. Auto picks the best length; a typed length snaps every speed to whole turns in it (export only).">
+<div class="sf-head"><label for="caLoop">Loop (s)</label></div>
+<div class="sf-box ca-loop-box"><input type="text" inputmode="decimal" id="caLoop" class="num-input sf-num" /><button type="button" id="caLoopAuto" class="ca-auto">Auto</button></div>
+</div>
+</div></div>
+        <p class="hint sf-hint" id="caInfo"></p>
+        <div class="ca-rows" id="caDetail"></div>
+        <div class="sf-btns">
+<button id="caExportBtn">PNG Sequence</button>
+</div>
+        <p class="hint sf-hint size-estimate" id="caEstimate"></p>
+        <p class="hint sf-hint" id="caStatus"></p>
       </section>
 
       <section class="panel fam-export">
@@ -599,7 +642,7 @@
 </select></div>
 </div>
 </div></div>
-        <div class="sf-group"><div class="sf-group-label">Character</div>
+        <div class="sf-group"><div class="sf-group-label" data-help="textCharacter">Character</div>
 <div class="sf-grid">
 <div class="sf" title="Leading: distance between lines (% of font size)">
 <div class="sf-head"><label for="smTextLeadingNum"><span class="sf-ico" aria-hidden="true">&#8597;</span>Leading</label></div>
@@ -927,7 +970,7 @@
 </div>
       </section>
       <section class="panel fam-effects" id="roughnessPanel">
-        <h2>Roughness</h2>
+        <h2 data-help="roughness">Roughness</h2>
         <p class="hint sf-hint">Sketchy brush texture on every ring, line &amp; shape outline.</p>
         <p class="hint sf-hint">Above 0 this increases render and export time a lot — higher values cost more.</p>
         <div class="sf-grid">
@@ -938,7 +981,7 @@
 </div>
       </section>
       <section class="panel fam-effects">
-        <h2>Mask</h2>
+        <h2 data-help="textureMask">Mask</h2>
         <p class="hint sf-hint">One erase-style texture mask over the whole Circle editor artboard.</p>
         <div class="sf-toggles">
 <label class="sf-toggle"><input type="checkbox" id="maskEnabled" /><span>Enabled</span></label>
@@ -1042,7 +1085,7 @@
 </div>
       </section>
       <section class="panel fam-effects" id="smRoughnessPanel">
-        <h2>Roughness</h2>
+        <h2 data-help="roughness">Roughness</h2>
         <p class="hint sf-hint">Sketchy brush texture on every guide, line &amp; shape outline.</p>
         <p class="hint sf-hint">Above 0 this increases render and export time a lot — higher values cost more.</p>
         <div class="sf-grid">
@@ -1053,7 +1096,7 @@
 </div>
       </section>
       <section class="panel fam-effects">
-        <h2>Mask</h2>
+        <h2 data-help="textureMask">Mask</h2>
         <p class="hint sf-hint">One erase-style texture mask over the whole tile artboard.</p>
         <div class="sf-toggles">
 <label class="sf-toggle"><input type="checkbox" id="smMaskEnabled" /><span>Enabled</span></label>
@@ -1119,6 +1162,9 @@
         <button type="button" class="zoom-btn view-toggle" id="straightPreviewToggle" aria-pressed="true" title="Show the unrolled Straight preview above the artboard. Doesn't work with Repeat, Blend and layers moved off the centre.">Straight preview</button>
         <button type="button" class="zoom-btn view-toggle" id="maskOutlineToggle" aria-pressed="true" title="Show a faint outline around each mask layer (editor only, never exported). The outline of a selected or hovered mask is drawn stronger.">Mask outlines</button>
       </div>
+      <div class="zoom-control view-toggles" id="helpToggles">
+        <button type="button" class="zoom-btn view-toggle" id="helpHoverToggle" aria-pressed="true" title="Show a help card when you rest the pointer on a control for a second.">Help on hover</button>
+      </div>
       <div class="zoom-control" title="Magnification of the artboard. Ctrl + Scroll (or Alt + Scroll, or a trackpad pinch) zooms around the pointer; Space + drag or middle-mouse drag pans.">
         <span>Zoom</span>
         <input type="text" inputmode="decimal" id="ringZoomNum" min="10" max="800" step="10" class="num-input" />
@@ -1143,6 +1189,7 @@
   </div>
 </div>
 
-<script src="app.js?v=134"></script>
+<script src="help-texts.js?v=2"></script>
+<script src="app.js?v=141"></script>
 </body>
 </html>

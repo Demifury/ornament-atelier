@@ -784,6 +784,21 @@ input[type="file"] {
   font-size: 11px;
 }
 
+.ca-loop-box { display: flex; gap: 6px; align-items: center; }
+.ca-loop-box .num-input { flex: 1 1 auto; min-width: 0; }
+.ca-auto { padding: 4px 10px; border-radius: 6px; border: 1px solid #34363d; background: #1a1b1f; color: #c9c9d1; cursor: pointer; }
+.ca-auto:hover { background: #232429; }
+.ca-auto.active { border-color: #5a8fd6; color: #5a8fd6; }
+.ca-rows { max-height: 150px; overflow-y: auto; margin: 2px 0 6px; font-size: 11px; line-height: 1.35; color: #9a9aa4; }
+.ca-row { display: flex; align-items: center; gap: 5px; padding: 2px 2px; cursor: pointer; min-width: 0; }
+.ca-row:hover { background: #1a1b1f; }
+.ca-row.off { color: #6c6c75; }
+.ca-bullet { flex: 0 0 auto; }
+.ca-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-val { flex: 0 0 auto; white-space: nowrap; color: #c9c9d1; }
+.ca-row.off .ca-val { color: #6c6c75; }
+.ca-row input { flex: 0 0 auto; margin: 0; cursor: pointer; }
+
 .size-estimate {
   color: #5a8fd6;
   margin-top: 14px; /* -6px original, +40px lower, -20px back up */
@@ -1756,3 +1771,63 @@ body.sf-scrubbing, body.sf-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .icon-btn.remove-btn:hover { background: #280905; }
 .icon-btn.remove-btn svg { width: 14px; height: 14px; }
+
+/* Help cards: a progress ring next to the pointer while the 1 s wait runs, then a card near the control.
+   Both are fixed, never take the pointer (pointer-events: none) and are driven by initHelpCards in app.js. */
+#helpRing {
+  position: fixed;
+  z-index: 10001;
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  display: none;
+}
+#helpRing.show { display: block; }
+#helpRing svg { display: block; width: 18px; height: 18px; transform: rotate(-90deg); }
+#helpRing circle { fill: none; stroke-width: 2.2; }
+#helpRing .ring-bg { stroke: #3a3b42; }
+#helpRing .ring-fg {
+  stroke: #7f9fe8;
+  stroke-linecap: round;
+  stroke-dasharray: 43.98;
+  stroke-dashoffset: 43.98;
+}
+#helpRing.run .ring-fg { animation: helpRingFill var(--help-wait, 1000ms) linear forwards; }
+#helpRing .ring-dot { display: none; fill: #7f9fe8; stroke: none; }
+@keyframes helpRingFill { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  #helpRing .ring-bg, #helpRing .ring-fg { display: none; }
+  #helpRing .ring-dot { display: block; }
+}
+
+#helpCard {
+  position: fixed;
+  z-index: 10002;
+  left: 0;
+  top: 0;
+  width: 270px;
+  max-width: calc(100vw - 8px);
+  padding: 9px 11px 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #d6d7da;
+  background: #1c1d22;
+  border: 1px solid #3a3b42;
+  border-radius: 7px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.1s;
+}
+#helpCard.show { opacity: 1; visibility: visible; }
+@media (prefers-reduced-motion: reduce) {
+  #helpCard { transition: none; }
+}
+#helpCard .help-name { display: block; margin-bottom: 3px; font-size: 14px; color: #f2f2f3; }
+#helpCard .help-text { margin: 0; }
+#helpCard .help-keys { margin-top: 7px; font-size: 11px; color: #9a9aa2; }
+#helpCard .help-keys kbd { margin-right: 2px; }
+#helpCard .help-now { margin: 7px 0 0; padding-top: 6px; border-top: 1px solid #2c2d33; font-size: 11.5px; color: #e2b36b; }
