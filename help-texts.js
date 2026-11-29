@@ -395,7 +395,7 @@ const HELP_TEXTS = {
   // --- Project ---
   saveProjectBtn: {
     name: "Save Project",
-    text: "Saves a full-size PNG of the design with the editable project hidden inside, fonts and images included. Open the same file later to carry on. The optional name goes into the file name.",
+    text: "Saves the full-size transparent PNG of the design, the same image as Export PNG, with the editable project hidden inside, fonts and images included. Use the file as artwork, or open it later to carry on. The optional name goes into the file name.",
     shortcut: "Ctrl+S",
   },
   openProjectBtn: {
@@ -407,7 +407,7 @@ const HELP_TEXTS = {
   // --- Exports ---
   exportPngBtn: {
     name: "Export PNG (Circle)",
-    text: "Saves a square PNG of the Circle editor centred on the ring centre, up to 4096 px. For larger sizes use the SVG export.",
+    text: "Saves a square PNG of the Circle editor centred on the ring centre, up to 4096 px, with no project inside: a clean copy to share. For larger sizes use the SVG export.",
     shortcut: "Ctrl+E",
   },
   exportSvgBtn: {

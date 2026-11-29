@@ -10398,9 +10398,9 @@ document.getElementById("smFpsNum").addEventListener("input", smFpsInput);
 document.getElementById("smFpsNum").addEventListener("change", () => (smHistoryGestureOpen = false));
 
 document.getElementById("exportSvgBtn").addEventListener("click", () => exportSvg("canvas", "ornament.svg"));
-// The Circle editor's PNG: the 4096 px square centred on the ring centre. Also what Save Project writes.
-// Save Project passes `background` (the app's dark colour) so the saved PNG is opaque; the plain export stays transparent.
-const PROJECT_PNG_BG = "#0b0c0e";
+// The Circle editor's PNG: the 4096 px square centred on the ring centre, transparent. Save Project writes the same
+// image with the project inside; plain Export PNG has no project in it. `background` (optional) fills behind the
+// artwork; nothing passes one at the moment.
 function paintBackground(canvas, background) {
   if (!background) return canvas;
   const out = document.createElement("canvas");
@@ -12868,9 +12868,9 @@ function projectFileName(data, when) {
   return `ornament-${data.mode}_${stamp}_${projectFeatureSummary(data)}${name ? "_" + name : ""}.png`;
 }
 
-// The plain PNG export of the current mode at full size, on the dark app background.
+// The plain PNG export of the current mode at full size, transparent (the same pixels as Export PNG).
 function renderProjectImage(mode) {
-  return mode === "circle" ? renderCircleExportCanvas(PROJECT_PNG_BG) : renderStraightExportCanvas(PROJECT_PNG_BG);
+  return mode === "circle" ? renderCircleExportCanvas() : renderStraightExportCanvas();
 }
 
 async function zlibBytes(bytes, inflate) {
